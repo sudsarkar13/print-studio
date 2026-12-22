@@ -50,14 +50,14 @@ Wikimedia asks programs for a contact address before it allows many full-size do
 
 ## Code
 
-- `src-tauri/src`: the app. `protocol.rs` and `printer.rs` run the printer, `ble.rs` is the Bluetooth link, `shop/` the database, `updates.rs` the updates.
+- `src-tauri/src`: the app. `protocol.rs` and `printer.rs` run the printer, `ble.rs` is the Bluetooth link, `linux.rs` the link to a paired printer on Linux, `shop/` the database, `updates.rs` the updates.
 - `src-tauri/shop-android`: the database on Android, through Oliphaunt's Kotlin kit.
 - `src/core`: what the screens share, and the browser version's own printer code.
 - `src/print`: page layout, receipts, labels, codes and money. Borders are in `borders.ts`, labelled diagrams in `diagrams/`, and plate names in `anatomy.data.json`.
 - `scripts/build-graphics.mjs`: chooses the built-in graphics from Phosphor Icons (MIT) and sorts them into categories.
 - `src/ui`: the screens.
 - `brand/logo.svg`: the logo. The icons in `src-tauri/icons` are made from it with `npx tauri icon`.
-- `server`: only for the browser version. Passes bytes between the page and the paired printer. Only this computer can use it. `server/link` is the small Mac app that holds the Bluetooth link; it is built on first use and needs Apple's command line tools (`xcode-select --install`).
+- `server`: only for the browser version. Passes bytes between the page and the paired printer. Only this computer can use it. `server/link` holds the Bluetooth link. On a Mac it is a small app, built on first use, which needs Apple's command line tools (`xcode-select --install`). On Linux it is `link.py`, which needs `python3` and `bluetoothctl`.
 - `npm test` and `cargo test --manifest-path src-tauri/Cargo.toml`: check printing against a simulated printer, scan every printed code, and run a day of sales on a real database.
 
 The protocol follows the iPrint app's SC03h profile as documented by [NuPrint](https://github.com/wapenshaw/nuprint).

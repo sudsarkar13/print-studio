@@ -19,7 +19,7 @@ const TO_PRINTER: Uuid = uuid!("0000ae01-0000-1000-8000-00805f9b34fb");
 const FROM_PRINTER: Uuid = uuid!("0000ae02-0000-1000-8000-00805f9b34fb");
 
 const OFF: &str = "Bluetooth is off or not allowed. Turn it on, allow Print Studio to use it, then try again.";
-const FAR: &str = "Could not reach the printer. Switch it on, keep it nearby, and close the iPrint app on your phone.";
+pub const FAR: &str = "Could not reach the printer. Switch it on, keep it nearby, and close the iPrint app on your phone.";
 
 #[derive(Clone, Serialize)]
 pub struct Found {
@@ -55,7 +55,7 @@ impl Ble {
     }
 }
 
-fn log(what: &str, error: &dyn std::fmt::Display, say: &str) -> String {
+pub fn log(what: &str, error: &dyn std::fmt::Display, say: &str) -> String {
     eprintln!("bluetooth: {what}: {error}");
     say.into()
 }

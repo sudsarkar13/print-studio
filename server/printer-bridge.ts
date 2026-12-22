@@ -1,6 +1,7 @@
 /**
- * Lets the page reach a printer paired with this Mac, whichever browser it is open in.
- * A small app (server/link) holds the Bluetooth link; this passes bytes between it and the page.
+ * Lets the page reach a printer paired with this computer, whichever browser it is open in.
+ * A small helper (server/link) holds the Bluetooth link: an app on a Mac, a script on Linux.
+ * This passes bytes between it and the page.
  *
  *   GET  /printer/list                  names of paired printers
  *   GET  /printer/open?name=…           event stream: "open" with an id, then "data"; closing it hangs up
@@ -16,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Connect, Plugin } from 'vite';
 
+const run = promisify(execFile);
+
+const ON_LINUX = process.platform === 'linux';
 const PREFIX = 'cu.';
 const NOT_PRINTERS = /^cu\.(Bluetooth-Incoming-Port|debug-console|wlan-debug|usb)/i;
 const LINK_DIR = fileURLToPath(new URL('./link/', import.meta.url));
@@ -32,6 +36,16 @@ export async function listPrinters(dir = '/dev'): Promise<string[]> {
     .sort((a, b) => Number(/^SC03/i.test(b)) - Number(/^SC03/i.test(a)) || a.localeCompare(b));
 }
 
+/** Printers in the output of "bluetoothctl devices Paired", as name and address. */
+export function parsePaired(text: string): Map<string, string> {
+  return new Map([...text.matchAll(/^Device (\S+) (SC03.*)$/gim)].map(([, address, name]) => [name, address]));
+}
+
+const pairedOnLinux = () =>
+  run('bluetoothctl', ['devices', 'Paired'], { timeout: 5000 }).then(({ stdout }) => parsePaired(stdout), () => new Map<string, string>());
+
+const pairedNames = async () => (ON_LINUX ? [...(await pairedOnLinux()).keys()] : listPrinters());
+
 /** Only this page may use the printer: not other websites, and not other machines. */
 export function isAllowed(req: Pick<IncomingMessage, 'headers'>): boolean {
   const { host, origin } = req.headers;
@@ -40,8 +54,6 @@ export function isAllowed(req: Pick<IncomingMessage, 'headers'>): boolean {
   const site = req.headers['sec-fetch-site'];
   return !site || site === 'same-origin' || site === 'none';
 }
-
-const run = promisify(execFile);
 
 /** Builds the link app the first time, and again whenever its source changes. */
 let building: Promise<void> | null = null;
@@ -58,14 +70,20 @@ export function ensureLinkApp(): Promise<void> {
 }
 
 export function explain(line: string): string {
-  if (line.startsWith('unpaired')) return 'This Mac is no longer paired with the printer. Pair it again in System Settings under Bluetooth.';
+  if (line.startsWith('unpaired')) return 'This computer is no longer paired with the printer. Pair it again in your Bluetooth settings.';
   return 'The printer is not answering. Check that its light is on and the iPrint app on your phone is closed, then try again.';
 }
 
 const startLinkApp = (name: string, path: string) => run('open', ['-n', '-g', LINK_APP, '--args', name, path]).then(() => {});
 
-/** Starts the link app and resolves once the printer has picked up. */
-export async function openLink(name: string, start = startLinkApp, timeoutMs = LINK_TIMEOUT_MS): Promise<{ socket: Socket; early: Buffer }> {
+async function startLinkScript(name: string, path: string) {
+  const address = (await pairedOnLinux()).get(name);
+  if (!address) throw new Error(explain('unpaired'));
+  await run('python3', [join(LINK_DIR, 'link.py'), address, path]);
+}
+
+/** Starts the link helper and resolves once the printer has picked up. */
+export async function openLink(name: string, start = ON_LINUX ? startLinkScript : startLinkApp, timeoutMs = LINK_TIMEOUT_MS): Promise<{ socket: Socket; early: Buffer }> {
   // A short path, because socket paths are limited to about 100 characters.
   const dir = await mkdtemp('/tmp/print-studio-');
   const listener = createServer();
@@ -109,9 +127,9 @@ let endCurrent: (() => Promise<void>) | null = null;
 
 async function openPort(name: string, res: ServerResponse) {
   // The name must be one we listed, so it can never point at another file.
-  if (!(await listPrinters()).includes(name)) return void res.writeHead(404).end('This printer is no longer paired.');
+  if (!(await pairedNames()).includes(name)) return void res.writeHead(404).end('This printer is no longer paired.');
   await endCurrent?.();
-  await ensureLinkApp();
+  if (!ON_LINUX) await ensureLinkApp();
   const { socket, early } = await openLink(name);
   if (res.destroyed) return void socket.destroy();
 
@@ -161,7 +179,7 @@ const handle: Connect.NextHandleFunction = (req, res, next) => {
   void (async () => {
     if (!isAllowed(req)) return void res.writeHead(403).end('Not allowed.');
     if (req.method === 'GET' && url.pathname === '/printer/list') {
-      return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await listPrinters()));
+      return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await pairedNames()));
     }
     if (req.method === 'GET' && url.pathname === '/printer/open') return openPort(url.searchParams.get('name') ?? '', res);
     if (req.method === 'POST' && url.pathname === '/printer/write') {

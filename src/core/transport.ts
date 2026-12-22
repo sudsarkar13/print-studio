@@ -9,7 +9,7 @@ export interface Transport {
 
 const uuid = (short: string) => `0000${short}-0000-1000-8000-00805f9b34fb`;
 
-/* ---------- Paired printer through the local server: works in any browser on this Mac ---------- */
+/* ---------- Paired printer through the local server: works in any browser on this computer ---------- */
 
 /** Names of printers paired with this computer, or null when the page is not served by our server. */
 export async function pairedPrinters(): Promise<string[] | null> {

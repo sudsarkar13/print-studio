@@ -1,4 +1,6 @@
 mod ble;
+#[cfg(target_os = "linux")]
+mod linux;
 mod printer;
 mod protocol;
 mod shop;
@@ -12,13 +14,17 @@ use serde::Deserialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
-use ble::{Ble, Found};
+#[cfg(not(target_os = "linux"))]
+use ble::Ble as Radio;
+use ble::Found;
+#[cfg(target_os = "linux")]
+use linux::Radio;
 use printer::{Job, Printer, Timing};
 use protocol::HeatStep;
 use shop::Shop;
 use updates::Updates;
 
-pub(crate) type Printing = Printer<Ble>;
+pub(crate) type Printing = Printer<Radio>;
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
 
 #[tauri::command]
@@ -149,7 +155,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            app.manage(Printing::new(Ble, Timing::default(), move |state| {
+            app.manage(Printing::new(Radio, Timing::default(), move |state| {
                 let _ = handle.emit("printer", state);
             }));
             app.manage(Shop::new(app.path().app_local_data_dir()?.join("shop")));

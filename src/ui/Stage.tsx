@@ -41,7 +41,7 @@ function Battery({ status }: { status: PrinterStatus }) {
 
 const STATUS_EVERY_MS = 30000;
 export const PRINTER_KEY = 'printer-name';
-const NOT_PAIRED = 'This Mac is not paired with a printer. Switch the printer on, open System Settings, then Bluetooth, and click Connect next to SC03h. Then click Connect printer here.';
+const NOT_PAIRED = 'This computer is not paired with a printer. Switch the printer on, open your Bluetooth settings, and connect to SC03h. Then click Connect printer here.';
 const NO_CHOICE = 'No printer was chosen. If no list appeared, this browser cannot show one. Click Connect printer instead, or open this page in Google Chrome.';
 
 export function Stage({ tab, page, noun: usual, settings, setSettings, printer }: {

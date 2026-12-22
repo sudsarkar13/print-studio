@@ -49,7 +49,7 @@ const DEFAULT_TIMING: Timing = {
 };
 
 const NO_ANSWER =
-  'The printer is not answering. Check that its light is on and the iPrint app on your phone is closed. If they are, turn Bluetooth off and on in System Settings, then try again.';
+  'The printer is not answering. Check that its light is on and the iPrint app on your phone is closed. If they are, turn this computer\'s Bluetooth off and on, then try again.';
 
 export function faultMessage(s: PrinterStatus): string | null {
   if (s.lidOpen) return 'The printer lid is open. Close it, then print again.';

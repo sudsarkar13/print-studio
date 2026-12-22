@@ -3,13 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { connect } from 'node:net';
-import { isAllowed, listPrinters, openLink } from '../server/printer-bridge';
+import { isAllowed, listPrinters, openLink, parsePaired } from '../server/printer-bridge';
 
 it('lists paired printers first and leaves out system ports', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ports-'));
   for (const n of ['cu.Bluetooth-Incoming-Port', 'cu.debug-console', 'cu.wlan-debug', 'cu.Headset', 'cu.SC03h-75A1', 'tty.SC03h-75A1', 'null']) await writeFile(join(dir, n), '');
   expect(await listPrinters(dir)).toEqual(['SC03h-75A1', 'Headset']);
   await rm(dir, { recursive: true });
+});
+
+it('finds the printer among the devices paired on Linux', () => {
+  const text = 'Device 41:42:53:9F:07:3F Nirvana Zenith Pro\nDevice A1:75:74:7E:AF:17 SC03h-75A1\n';
+  expect([...parsePaired(text)]).toEqual([['SC03h-75A1', 'A1:75:74:7E:AF:17']]);
+  expect(parsePaired('').size).toBe(0);
 });
 
 it('only lets this page use the printer', () => {
