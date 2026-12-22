@@ -24,6 +24,8 @@ It finds the printer over Bluetooth Low Energy, so there is nothing to pair. The
 
 Products and sales are kept in PostgreSQL 18, which runs inside the app through [Oliphaunt](https://oliphaunt.dev). The rules (totals, stock, sale numbers, cancelling) are SQL functions in `src-tauri/src/shop/functions.sql`, so they are the same on every system. Table changes go in a new file added to `MIGRATIONS` in `shop/mod.rs`; never edit one that has been released.
 
+**Shop → Records** shows all of it as tables: search, filter, sort, type into a cell, and save as a spreadsheet. Its searches are in the same SQL file (`shop.records`). Removing a product or a sale only hides it, so sale numbers are never used twice and it can be put back.
+
 A backup is written each day something is sold, and before a restore or an update. The last 30 are kept in the app's data folder under `shop/backups`.
 
 ## Updates

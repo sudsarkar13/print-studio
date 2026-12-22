@@ -13,10 +13,12 @@ use serde_json::{Value, json};
 use tokio::sync::OnceCell;
 
 /// Each entry changes the tables once, in order, and is never edited after release.
-const MIGRATIONS: &[&str] = &[include_str!("tables.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("tables.sql"), include_str!("tables-2.sql")];
 const FUNCTIONS: &str = include_str!("functions.sql");
 /// What the screen may ask for. Nothing else reaches the database.
-const ACTIONS: &[&str] = &["products", "save_product", "remove_product", "sell", "cancel_sale", "sales"];
+const ACTIONS: &[&str] = &[
+    "products", "save_product", "change_product", "remove_products", "put_back_products", "sell", "cancel_sale", "change_sale", "remove_sales", "put_back_sales", "sales", "records",
+];
 const KEEP_BACKUPS: usize = 30;
 const PROBLEM: &str = "The shop records could not be read. Close Print Studio and open it again. Your daily backups are safe.";
 

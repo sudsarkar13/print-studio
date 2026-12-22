@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Report, Sale } from '../src/core/shop';
+import { periodDays, type Report, type Sale } from '../src/core/shop';
 import { receiptTotals, renderReceipt, type Receipt } from '../src/print/documents';
-import { plain, receiptOf, renderSummary, salesTable } from '../src/print/shop';
+import { plain, readPrice, readStock, receiptOf, renderSummary, salesTable, spreadsheet } from '../src/print/shop';
 import type { Look } from '../src/print/sheet';
 import { setUpCanvas } from './helpers';
 
@@ -56,6 +56,27 @@ describe('the spreadsheet', () => {
     expect(rows([risky])[1]).toContain(`"'=HYPERLINK(""http://x"")"`);
     expect(rows([risky])[1]).toContain("'+1 offer");
   });
+});
+
+describe('typing in the records', () => {
+  it('reads prices and stock, and refuses anything else', () => {
+    expect([readPrice('1,250.5'), readPrice('0')]).toEqual([125050, 0]);
+    expect([readStock(' 2.5 '), readStock('-3'), readStock('')]).toEqual(['2.5', '-3', '']);
+    for (const wrong of ['', 'ten', '-5', '1.234']) expect(() => readPrice(wrong)).toThrow('Enter a price');
+    expect(() => readStock('a few')).toThrow('Stock must be');
+  });
+
+  it('keeps numbers below zero as numbers in a spreadsheet', () => {
+    expect(spreadsheet([[-2, '-2', 'a,b']])).toBe(`\ufeff-2,'-2,"a,b"\r\n`);
+  });
+});
+
+it('periods cross months and years', () => {
+  const now = new Date(2027, 0, 3);
+  expect(periodDays('yesterday', new Date(2027, 0, 1))).toEqual(['2026-12-31', '2026-12-31']);
+  expect(periodDays('week', now)).toEqual(['2026-12-28', '2027-01-03']);
+  expect(periodDays('lastMonth', now)).toEqual(['2026-12-01', '2026-12-31']);
+  expect(periodDays('year', now)).toEqual(['2027-01-01', '2027-01-03']);
 });
 
 it('the summary fits any day, busy or empty', () => {

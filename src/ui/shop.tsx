@@ -1,13 +1,14 @@
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { inApp, onAndroid, saveFile } from '../core/native';
-import { shop, type Product, type Report, type Sale } from '../core/shop';
+import { isoDay, PAYMENTS, PERIODS, periodDays, shop, type Period, type Product, type Report, type Sale } from '../core/shop';
 import { receiptTotals, renderLabel, renderReceipt, type Receipt } from '../print/documents';
 import { formatMoney, parseMoney, parsePercent, type Currency } from '../print/money';
-import { plain, receiptOf, renderSummary, saleNumber, salesTable } from '../print/shop';
+import { plain, readPrice, readStock, receiptOf, renderSummary, saleNumber, salesTable } from '../print/shop';
 import { LayoutError, type Look } from '../print/sheet';
 import { Choice, TextField, useStored } from './fields';
 import type { Page } from './pages';
+import { FIRST_QUERY, Records } from './records';
 
 interface CartItem {
   key: string;
@@ -25,29 +26,18 @@ interface Cart {
   payment: string;
 }
 const newCart = (payment = 'Cash'): Cart => ({ request: crypto.randomUUID(), items: [], customer: '', discount: '', payment });
-const PAYMENTS = ['Cash', 'UPI', 'Card', 'Later'] as const;
 
 type Draft = { id?: number; name: string; price: string; code: string; category: string; stock: string; stockWas?: string };
 const NEW_PRODUCT: Draft = { name: '', price: '', code: '', category: '', stock: '' };
 const draftOf = (p: Product): Draft => ({ id: p.id, name: p.name, price: plain(p.price), code: p.code, category: p.category, stock: p.stock ?? '', stockWas: p.stock ?? '' });
 
-const PERIODS = { today: 'Today', yesterday: 'Yesterday', week: 'Last 7 days', month: 'This month' } as const;
-type Period = keyof typeof PERIODS;
-const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function range(period: Period): [string, string] {
-  const now = new Date();
-  const ago = (days: number) => isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
-  if (period === 'yesterday') return [ago(1), ago(1)];
-  if (period === 'week') return [ago(6), ago(0)];
-  return [period === 'month' ? isoDay(new Date(now.getFullYear(), now.getMonth(), 1)) : ago(0), ago(0)];
-}
 const shortDate = (day: string) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const matches = (p: Product, text: string) => `${p.name} ${p.code} ${p.category}`.toLowerCase().includes(text.trim().toLowerCase());
 const say = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** `store` is the Receipt page's own form: the shop uses its name, address, tax and currency. */
 export function useShopPage(store: Receipt, look: Look, lookKey: string, open: boolean): Page {
-  const [view, setView] = useState<'sell' | 'products' | 'sales'>('sell');
+  const [view, setView] = useState<'sell' | 'products' | 'sales' | 'records'>('sell');
   const [products, setProducts] = useState<Product[] | null>(null);
   const [cart, setCart] = useStored<Cart>('cart', newCart());
   const [find, setFind] = useState('');
@@ -60,6 +50,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
   const [note, setNote] = useState('');
   const [working, setWorking] = useState(false);
   const [address, setAddress] = useState('');
+  const [query, setQuery] = useState(FIRST_QUERY);
   const restoring = useRef<HTMLInputElement>(null);
   const selling = useRef(false);
 
@@ -80,7 +71,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
     }
   }
   const loadProducts = async () => setProducts(await shop.products());
-  const loadReport = async (p = period) => setReport(await shop.sales(...range(p)));
+  const loadReport = async (p = period) => setReport(await shop.sales(...periodDays(p)));
 
   // Opened only when someone looks, because starting the database takes a few seconds.
   useEffect(() => {
@@ -220,11 +211,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
   async function saveDraft() {
     if (!draft) return;
     await attempt(async () => {
-      const price = parseMoney(draft.price);
-      if (price === null) throw new Error('Enter a price such as 120 or 99.50.');
-      const stock = draft.stock.replace(/,/g, '').trim();
-      if (stock && !/^-?\d{1,9}(\.\d{1,3})?$/.test(stock)) throw new Error('Stock must be a number such as 24 or 2.5, or empty.');
-      const saved = await shop.saveProduct({ ...draft, price, stock });
+      const saved = await shop.saveProduct({ ...draft, price: readPrice(draft.price), stock: readStock(draft.stock) });
       await loadProducts();
       setNote(`${saved.name} saved.`);
       setDraft(draft.id ? draftOf(saved) : NEW_PRODUCT);
@@ -253,7 +240,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
                 <button type="button" className="quiet" disabled={working} onClick={async () => {
                   if (!(await confirm(`Remove ${draft.name} from your products? Past sales keep it.`, { title: 'Remove product', okLabel: 'Remove', kind: 'warning' }))) return;
                   await attempt(async () => {
-                    await shop.removeProduct(draft.id!);
+                    await shop.removeProducts([draft.id!]);
                     await loadProducts();
                     setDraft(null);
                   });
@@ -288,7 +275,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
 
   /* ---------- Sales ---------- */
 
-  const [from, to] = range(period);
+  const [from, to] = periodDays(period);
   const span = from === to ? shortDate(from) : `${shortDate(from)} to ${shortDate(to)}`;
   const history = (
     <>
@@ -335,7 +322,9 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
         <p>Everything is kept on this device, with a backup made each day you sell. Save a copy somewhere else now and then, such as a USB drive.</p>
         <div className="actions">
           <button type="button" className="secondary" disabled={working || !report?.sales.length} onClick={() => void attempt(async () => {
-            if (await saveFile(`sales-${from}-to-${to}`, 'csv', salesTable(report!.sales))) setNote('Spreadsheet saved.');
+            // The list above stops at 500 sales. The file has them all.
+            const all = await shop.records({ table: 'sales', from, to, sort: 'number', down: true });
+            if (await saveFile(`sales-${from}-to-${to}`, 'csv', salesTable(all.rows as Sale[]))) setNote('Spreadsheet saved.');
           })}>Save as spreadsheet</button>
           <button type="button" className="secondary" disabled={working} onClick={() => void attempt(async () => {
             if (await saveFile(`print-studio-backup-${isoDay(new Date())}`, 'json', await shop.backup())) setNote('Backup saved.');
@@ -369,6 +358,24 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
     </>
   );
 
+  /* ---------- Records ---------- */
+
+  const records = (
+    <Records
+      query={query} setQuery={setQuery} currency={store.currency} categories={[...new Set((products ?? []).map((p) => p.category).filter(Boolean))].sort()}
+      attempt={attempt} setNote={(text) => { setProblem(''); setNote(text); }}
+      onChanged={async () => {
+        // What was open elsewhere may have changed, and saving it would bring the old values back.
+        if (draft?.id) setDraft(null);
+        setChosen(null);
+        setDone(null);
+        await loadProducts();
+      }}
+      openLabel={(p) => { setDraft(draftOf(p)); setView('products'); }}
+      openReceipt={(s) => { setChosen(s); setView('sales'); }}
+    />
+  );
+
   /* ---------- The paper on the right ---------- */
 
   const selected = products?.find((p) => p.id === draft?.id);
@@ -383,6 +390,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
       if (!draft?.name.trim()) throw new LayoutError('Pick a product to see its price label.');
       return renderLabel({ name: draft.name, price: draft.price, currency: store.currency, note: '', code: draft.code, codeType: draft.code.trim() ? 'barcode' : 'none', height: 0 }, look);
     }
+    if (view === 'records') throw new LayoutError('');
     if (chosen) return renderReceipt(receiptOf(chosen, store), look);
     if (!report) throw new LayoutError('Adding up your sales…');
     return renderSummary(`${PERIODS[period]}, ${span}`, report, store.store, look);
@@ -391,6 +399,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
   const unfinished = view === 'sell' && !done && filled.length > 0;
   return {
     heatKind: 'text',
+    wide: view === 'records',
     render,
     noun: view === 'products' ? 'price label' : view === 'sales' && !chosen ? 'summary' : 'receipt',
     action: unfinished ? 'Finish sale and print' : undefined,
@@ -403,9 +412,9 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
     key: JSON.stringify([view, cart, done, draft, selected, chosen, report, period, !!products, problem, store]) + lookKey,
     form: (
       <>
-        <Choice label="Show" value={view} options={[['sell', 'Sell'], ['products', 'Products'], ['sales', 'Sales']]} onChange={(v) => { setFind(''); setProblem(''); setNote(''); setView(v); }} />
+        <Choice label="Show" value={view} options={[['sell', 'Sell'], ['products', 'Products'], ['sales', 'Sales'], ['records', 'Records']]} onChange={(v) => { setFind(''); setProblem(''); setNote(''); setView(v); }} />
         {(problem || note) && <p className={problem ? 'problem' : 'good'} role={problem ? 'alert' : 'status'}>{problem || note}</p>}
-        {{ sell, products: catalogue, sales: history }[view]}
+        {{ sell, products: catalogue, sales: history, records }[view]}
       </>
     ),
   };

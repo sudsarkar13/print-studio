@@ -31,6 +31,8 @@ export interface Page {
   form: ReactNode;
   /** Draws the page fresh each time, so what prints is always current. */
   render: () => Bitmap;
+  /** Gives the whole window to the form, without the paper. */
+  wide?: boolean;
   /** Which heat setting this page uses. */
   heatKind: HeatKind;
   /** Set when the page chooses its own heat, as the heat test does. */

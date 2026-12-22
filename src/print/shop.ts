@@ -1,11 +1,21 @@
 import type { Report, Sale } from '../core/shop';
 import type { Bitmap } from '../core/bitmap';
 import type { Receipt } from './documents';
-import { formatMoney, type Currency } from './money';
+import { formatMoney, parseMoney, type Currency } from './money';
 import { Sheet, type Look } from './sheet';
 
 /** An amount as the forms write it: 12050 becomes "120.50". */
 export const plain = (minor: number) => (minor / 100).toFixed(2).replace(/\.00$/, '');
+export function readPrice(text: string): number {
+  const price = parseMoney(text);
+  if (price === null) throw new Error('Enter a price such as 120 or 99.50.');
+  return price;
+}
+export function readStock(text: string): string {
+  const stock = text.replace(/,/g, '').trim();
+  if (stock && !/^-?\d{1,9}(\.\d{1,3})?$/.test(stock)) throw new Error('Stock must be a number such as 24 or 2.5, or empty.');
+  return stock;
+}
 export const saleNumber = (n: number) => String(n).padStart(4, '0');
 
 /** A recorded sale as a receipt, with the store's details from the Receipt page. */
@@ -55,13 +65,18 @@ export function renderSummary(title: string, r: Report, store: string, look: Loo
   return s.finish();
 }
 
-/** One row per item sold, for a spreadsheet. */
-export function salesTable(sales: Sale[]): string {
+export function spreadsheet(rows: (string | number)[][]): string {
   // A name that starts like a formula must stay text when the file is opened.
   const cell = (v: string | number) => {
     const text = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
     return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
+  // The mark at the start tells Excel the file is UTF-8.
+  return `\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
+}
+
+/** One row per item sold, for a spreadsheet. */
+export function salesTable(sales: Sale[]): string {
   const head = ['Sale', 'Date', 'Time', 'Customer', 'Paid by', 'Item', 'Quantity', 'Price', 'Amount', 'Sale discount', 'Sale tax', 'Sale total', 'Currency', 'Cancelled'];
   const two = (n: number) => String(n).padStart(2, '0');
   const rows = [...sales].reverse().flatMap((s) => {
@@ -72,6 +87,5 @@ export function salesTable(sales: Sale[]): string {
       plain(l.price), plain(l.amount), ...(i ? ['', '', ''] : [plain(s.discount), plain(s.tax), plain(s.total)]), s.currency, s.cancelledAt ? 'yes' : '',
     ]);
   });
-  // The mark at the start tells Excel the file is UTF-8.
-  return `\ufeff${[head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
+  return spreadsheet([head, ...rows]);
 }

@@ -82,9 +82,55 @@ async fn a_day_at_the_shop() {
     assert_eq!((&old["count"], &old["sales"]), (&json!(0), &json!([])));
 
     // A removed product leaves its sales alone and frees its name and code.
-    ok(&shop, "remove_product", json!({ "id": tea["id"] })).await;
+    ok(&shop, "remove_products", json!({ "ids": [tea["id"]] })).await;
     ok(&shop, "save_product", json!({ "name": "Masala chai", "price": 100, "code": "TEA", "stock": "" })).await;
     assert_eq!(ok(&shop, "sales", day.clone()).await["sales"][1]["lines"][0]["name"], "Masala chai");
+
+    // The Records tables: search, filter, sort and page.
+    let look = |table: &str, more: Value| {
+        let mut q = json!({ "table": table, "sort": "name", "limit": 50, "offset": 0 });
+        q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        q
+    };
+    let names = |r: &Value| r["rows"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let all = ok(&shop, "records", look("products", json!({}))).await;
+    assert_eq!(names(&all), ["Gift wrap", "Masala chai", "Rice, per kg"]);
+    assert_eq!(names(&ok(&shop, "records", look("products", json!({ "sort": "price", "down": true, "limit": 1, "offset": 1 }))).await), ["Gift wrap"]);
+    assert_eq!(names(&ok(&shop, "records", look("products", json!({ "find": "RICE", "stock": "in" }))).await), ["Rice, per kg"]);
+    assert_eq!(names(&ok(&shop, "records", look("products", json!({ "sort": "stock", "down": true }))).await)[0], "Rice, per kg", "uncounted stock comes last");
+    let sales = ok(&shop, "records", look("sales", json!({ "sort": "number", "find": "gift" }))).await;
+    assert_eq!((&sales["count"], &sales["rows"][0]["number"], &sales["totals"][0]["total"]), (&json!(1), &json!(1), &json!(19649)));
+    let items = ok(&shop, "records", look("items", json!({ "sort": "total", "down": true }))).await;
+    assert_eq!((&items["count"], &items["totals"][0]["total"]), (&json!(4), &json!(19563)), "a cancelled sale is listed but not added up");
+    let counted = ok(&shop, "records", look("stock", json!({ "sort": "at", "reason": "counted" }))).await;
+    assert_eq!(counted["count"], 2);
+    assert_eq!(ok(&shop, "records", look("sales", json!({ "from": "2020-01-01", "to": "2020-01-02", "timeZone": "Asia/Kolkata" }))).await["count"], 0);
+
+    // Typing in one cell changes only that.
+    let changed = ok(&shop, "change_product", json!({ "id": rice["id"], "category": "Grains" })).await;
+    assert_eq!((&changed["category"], &changed["price"], &changed["stock"]), (&json!("Grains"), &json!(12050), &json!("4.25")));
+    ok(&shop, "change_product", json!({ "id": rice["id"], "stock": "6", "stockWas": "4.25" })).await;
+    assert_eq!(stock(&shop, "Rice, per kg").await, "6");
+    assert!(refused(&shop, "change_product", json!({ "id": rice["id"], "name": "gift WRAP" })).await.contains("already have"));
+    let paid = ok(&shop, "change_sale", json!({ "id": s["id"], "payment": "UPI" })).await;
+    assert_eq!((&paid["payment"], &paid["customer"], &paid["total"]), (&json!("UPI"), &json!(""), &json!(19649)));
+
+    // Removed products can come back, unless their name is in use again.
+    assert!(refused(&shop, "put_back_products", json!({ "ids": [tea["id"]] })).await.contains("same name"));
+    ok(&shop, "remove_products", json!({ "ids": [wrap["id"]] })).await;
+    assert_eq!(names(&ok(&shop, "records", look("products", json!({ "status": "removed" }))).await), ["Gift wrap", "Masala chai"]);
+    ok(&shop, "put_back_products", json!({ "ids": [wrap["id"]] })).await;
+
+    // Removing a sale cancels it first. Its number is not used again.
+    let gone = ok(&shop, "sell", sale(6, 1000, json!([{ "productId": wrap["id"], "name": "Gift wrap", "quantity": "2", "price": 500 }, ]))).await;
+    let rice_sale = ok(&shop, "sell", sale(7, 12050, json!([{ "productId": rice["id"], "name": "Rice, per kg", "quantity": "1", "price": 12050 }]))).await;
+    ok(&shop, "remove_sales", json!({ "ids": [gone["id"], rice_sale["id"], big["id"]] })).await;
+    assert_eq!(stock(&shop, "Rice, per kg").await, "6");
+    let report = ok(&shop, "sales", day.clone()).await;
+    assert_eq!((&report["count"], report["sales"].as_array().unwrap().len()), (&json!(1), 1));
+    assert_eq!(ok(&shop, "records", look("sales", json!({ "sort": "number", "status": "removed" }))).await["count"], 3);
+    ok(&shop, "put_back_sales", json!({ "ids": [big["id"]] })).await;
+    assert_eq!(ok(&shop, "sales", day.clone()).await["sales"].as_array().unwrap().len(), 2);
 
     // Only listed actions reach the database, and values are never run as SQL.
     assert!(shop.act("import", json!({})).await.is_err());
@@ -100,7 +146,7 @@ async fn a_day_at_the_shop() {
     shop.restore(&std::fs::read_to_string(&file).unwrap()).await.unwrap();
     assert_eq!(ok(&shop, "sales", day.clone()).await, before);
     let next = ok(&shop, "sell", sale(5, 700, json!([{ "name": "Pen", "quantity": "1", "price": 700 }]))).await;
-    assert_eq!(next["number"], 3);
+    assert_eq!(next["number"], 5);
 
     // A copy opens to PostgreSQL tools while the shop keeps working.
     let address = shop.open_copy().await.unwrap();

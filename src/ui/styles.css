@@ -41,7 +41,7 @@ section > p { max-width: 60ch; }
 .field { display: grid; gap: 0.3rem; align-content: start; }
 .field label, legend { font-weight: 700; font-size: 0.9375rem; padding: 0; }
 .hint { color: var(--navy-soft); font-size: 0.9375rem; line-height: 1.4; }
-input:not([type='radio'], [type='range'], [type='file']), textarea {
+input:not([type='radio'], [type='checkbox'], [type='range'], [type='file']), textarea {
   width: 100%; min-width: 0; min-height: 2.75rem; padding: 0.5rem 0.75rem;
   border: 1px solid var(--control-line); border-radius: 0.5rem; background: var(--white);
 }
@@ -90,6 +90,34 @@ legend { margin-bottom: 0.3rem; }
 .rows button > :last-child { text-align: right; }
 .rows small { display: block; overflow: hidden; color: var(--navy-soft); font-size: 0.9375rem; text-overflow: ellipsis; white-space: nowrap; }
 .rows [data-cancelled] > :last-child, .rows [data-cancelled] strong { text-decoration: line-through; }
+.app[data-wide] { grid-template-columns: minmax(0, 1fr); }
+.app[data-wide] .stage { display: none; }
+.app[data-wide] .editor > * { max-width: 100rem; }
+.app[data-wide] main { gap: 1.25rem; }
+/* Over the page, so a message is always in view and never moves the table. */
+.app[data-wide] main > :is(.good, .problem) { position: fixed; bottom: 0.75rem; z-index: 2; padding: 0.625rem 0.875rem; border-radius: 0.5rem; background: var(--mint); }
+.app[data-wide] main > .problem { background: var(--roll-end-pale); color: #6d0a32; }
+.app[data-wide] .secondary:disabled { opacity: 0.55; }
+.filters { display: grid; grid-template-columns: minmax(min(18rem, 100%), 2fr) repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem; }
+.records { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 0.5rem; }
+.records table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.records th { position: sticky; top: 0; z-index: 1; padding: 0.5rem 0.625rem; background: var(--mint); font-size: 0.9375rem; text-align: left; white-space: nowrap; }
+.records th button { padding: 0; border: 0; background: none; font-weight: 700; }
+.records th button:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.records td { padding: 0; border-top: 1px solid var(--line); }
+.records td + td, .records th + th { border-left: 1px solid var(--line); }
+.records td span { display: block; max-width: 16rem; padding: 0.4rem 0.625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.records td input[type='text'], .records td select { width: 100%; min-height: 2.5rem; padding: 0.4rem 0.625rem; border: 0; border-radius: 0; background: none; }
+/* The system's own dropdown is too heavy to repeat on every row. */
+.records td select { appearance: none; padding-right: 1.5rem; background: linear-gradient(45deg, #0000 50%, var(--navy-soft) 0) right 0.75rem center / 0.3rem 0.3rem no-repeat, linear-gradient(-45deg, #0000 50%, var(--navy-soft) 0) right 0.45rem center / 0.3rem 0.3rem no-repeat; }
+.records td input[type='text']:hover, .records td select:hover { background-color: var(--mint-pale); }
+.records td input[aria-invalid] { background: var(--roll-end-pale); }
+.records :focus-visible { outline-offset: -3px; }
+.records [data-number], .records [data-number] input { text-align: right; }
+.records [data-picked] { background: var(--mint-pale); }
+.records [data-cancelled] [data-number] span { text-decoration: line-through; }
+.records .pick { width: 2.75rem; min-width: 2.75rem; padding: 0; text-align: center; }
+.pick input { width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--navy); vertical-align: middle; }
 input[readonly] { background: var(--mint-pale); }
 .quiet { border: 0; padding: 0.25rem; background: none; text-decoration: underline; text-underline-offset: 0.2em; }
 
@@ -97,7 +125,7 @@ input[readonly] { background: var(--mint-pale); }
 
 .library { display: grid; gap: 1rem; }
 .library-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 1rem; }
-.library select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid var(--control-line); border-radius: 0.5rem; background: var(--white); }
+.library select, .filters select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid var(--control-line); border-radius: 0.5rem; background: var(--white); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Long categories scroll on their own, so the rest of the page stays within reach. */
 .library .picker > div { max-height: 27rem; overflow-y: auto; padding: 0.25rem; margin: -0.25rem; }
@@ -161,6 +189,15 @@ progress::-webkit-progress-value { background: var(--mint); }
 .links button { border: 0; padding: 0.25rem 0; background: none; color: var(--white); font-size: 0.9375rem; text-decoration: underline; text-underline-offset: 0.2em; }
 .links button:disabled { opacity: 0.55; }
 
+/* With room for it, the table fills the window and only its rows scroll. */
+@media (min-width: 62rem) and (min-height: 44rem) {
+  .app[data-wide] .editor { display: flex; flex-direction: column; height: 100vh; padding-block: 1.25rem; }
+  .app[data-wide] .editor > * { width: 100%; }
+  .app[data-wide] nav { margin-block: 0.75rem 1rem; }
+  .app[data-wide] main { flex: 1; min-height: 0; grid-template: auto auto auto minmax(0, 1fr) / auto minmax(0, 1fr); gap: 1rem 2rem; }
+  .app[data-wide] main > :not(.choice) { grid-column: 1 / -1; }
+  .app[data-wide] .records { align-self: start; max-height: 100%; }
+}
 @media (max-width: 62rem) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .editor { padding-bottom: 2.5rem; }
@@ -168,6 +205,8 @@ progress::-webkit-progress-value { background: var(--mint); }
   .paper-view { max-height: 70vh; }
 }
 @media (max-width: 30rem) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters > :first-child { grid-column: 1 / -1; }
   .item { grid-template-columns: minmax(0, 1fr) 3.75rem 4.75rem 2.25rem; }
   .item-head span:nth-child(3) { overflow: hidden; white-space: nowrap; }
   .printer { padding-inline: 1rem; margin-inline: 0.5rem; }

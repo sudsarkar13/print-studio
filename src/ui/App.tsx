@@ -73,7 +73,7 @@ export function App() {
   };
 
   return (
-    <div className="app">
+    <div className="app" data-wide={pages[tab].wide || undefined}>
       <div className="editor">
         <header>
           <UpdateBar />
