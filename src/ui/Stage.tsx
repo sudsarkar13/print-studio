@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import type { Bitmap } from '../core/bitmap';
 import { NativePrinter, saveFile, type FoundPrinter } from '../core/native';
 import { faultMessage, isChooserCancelled, type Printer } from '../core/printer';
-import { BATTERY_BARS, HEAT_LEVELS, type PrinterStatus } from '../core/protocol';
+import { BATTERY_BARS, HEAT_LEVELS, safeBackMm, type PrinterStatus } from '../core/protocol';
 import {
   canUseBluetooth, canUsePaired, chooseBluetooth, choosePairedPort, openBluetooth, openLocal, openPaired, pairedPrinters,
 } from '../core/transport';
@@ -41,6 +41,8 @@ function Battery({ status }: { status: PrinterStatus }) {
 
 const STATUS_EVERY_MS = 30000;
 export const PRINTER_KEY = 'printer-name';
+/** Millimetres fed out after the last print. Missing when it did not finish, so the paper's position is unknown. */
+const FED_KEY = 'paper-fed';
 const NOT_PAIRED = 'This computer is not paired with a printer. Switch the printer on, open your Bluetooth settings, and connect to SC03h. Then click Connect printer here.';
 const NO_CHOICE = 'No printer was chosen. If no list appeared, this browser cannot show one. Click Connect printer instead, or open this page in Google Chrome.';
 
@@ -153,7 +155,10 @@ export function Stage({ tab, page, noun: usual, settings, setSettings, printer }
     if (canvas.current) paint(canvas.current, bitmap);
     const heat = page.heatSteps?.() ?? [{ row: 0, kind: page.heatKind, level: settings[heatKey] }];
     setChooserError('');
-    void printer.print({ bitmap, copies, heat, feedMm: settings.feedMm });
+    const { feedMm } = settings;
+    const backMm = safeBackMm(settings.backMm, Number(localStorage.getItem(FED_KEY)));
+    localStorage.removeItem(FED_KEY);
+    if (await printer.print({ bitmap, copies, heat, feedMm, backMm })) localStorage.setItem(FED_KEY, String(feedMm));
   }
 
   function saveImage() {

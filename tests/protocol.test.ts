@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bitmap } from '../src/core/bitmap';
-import { HEAT_LEVELS, MessageParser, batteryBars, crc8, feedFrames, frame, heatEnergy, heatedRows, packFrames, rowFrames, setupFrames } from '../src/core/protocol';
+import { HEAT_LEVELS, MessageParser, backFrames, batteryBars, crc8, feedFrames, frame, heatEnergy, heatedRows, packFrames, rowFrames, safeBackMm, setupFrames } from '../src/core/protocol';
 
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
 const bytes = (s: string) => Uint8Array.from(s.split(' ').map((x) => parseInt(x, 16)));
@@ -39,6 +39,11 @@ describe('SC03h frames', () => {
   it('feeds in steps of at most 48 and sends nothing for zero', () => {
     expect(feedFrames(0)).toEqual([]);
     expect(feedFrames(12).slice(1).map((f) => f[6])).toEqual([48, 48]);
+  });
+
+  it('pulls paper back, but never far enough to print over the last page', () => {
+    expect(backFrames(7).map((f) => [f[2], f[6]])).toEqual([[0xbd, 0x19], [0xa0, 48], [0xa0, 8]]);
+    expect([safeBackMm(7, 12), safeBackMm(7, 5), safeBackMm(7, 1), safeBackMm(7, 0), safeBackMm(0, 12)]).toEqual([7, 3, 0, 0, 0]);
   });
 
   it('never splits a frame across writes, stays within 180 bytes, and never sends A6', () => {

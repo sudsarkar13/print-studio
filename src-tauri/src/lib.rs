@@ -61,11 +61,12 @@ struct PrintRequest {
     copies: u8,
     heat: Vec<HeatStep>,
     feed_mm: f64,
+    back_mm: f64,
 }
 #[tauri::command]
 async fn printer_print(printer: State<'_, Printing>, job: PrintRequest) -> Result<(), String> {
     let rows = BASE64.decode(job.rows).map_err(|_| "The page could not be read.")?;
-    printer.print(Job { rows, copies: job.copies, heat: job.heat, feed_mm: job.feed_mm }).await
+    printer.print(Job { rows, copies: job.copies, heat: job.heat, feed_mm: job.feed_mm, back_mm: job.back_mm }).await
 }
 
 #[tauri::command]

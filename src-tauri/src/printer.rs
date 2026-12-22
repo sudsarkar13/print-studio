@@ -53,6 +53,8 @@ pub struct Job {
     pub copies: u8,
     pub heat: Vec<HeatStep>,
     pub feed_mm: f64,
+    /// Pulled back before the first row, to use the blank paper left by the last print.
+    pub back_mm: f64,
 }
 
 pub struct Timing {
@@ -231,7 +233,7 @@ impl<C: Connector> Printer<C> {
         let mut copy = protocol::heated_rows(&job.rows, &job.heat);
         copy.extend(protocol::feed_frames(job.feed_mm));
         let copies = usize::from(job.copies.clamp(1, 20));
-        let chunks = protocol::pack_frames(std::iter::repeat_n(copy, copies).flatten());
+        let chunks = protocol::pack_frames(protocol::back_frames(job.back_mm).into_iter().chain(std::iter::repeat_n(copy, copies).flatten()));
         let total: usize = chunks.iter().map(Vec::len).sum();
         let (mut sent, mut since_rest) = (0, 0);
         for chunk in &chunks {
@@ -419,7 +421,7 @@ mod tests {
     }
 
     fn job(rows: usize, copies: u8) -> Job {
-        Job { rows: vec![1; rows * ROW_BYTES], copies, heat: vec![HeatStep { row: 0, kind: HeatKind::Text, level: 4 }], feed_mm: 5.0 }
+        Job { rows: vec![1; rows * ROW_BYTES], copies, heat: vec![HeatStep { row: 0, kind: HeatKind::Text, level: 4 }], feed_mm: 5.0, back_mm: 3.0 }
     }
     fn printer(fake: &Fake) -> Printer<Fake> {
         let p = Printer::new(fake.clone(), Timing::default(), |_| {});

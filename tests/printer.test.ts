@@ -62,7 +62,7 @@ const picture = (height = 60) => {
   for (let y = 0; y < height; y++) for (let x = 0; x < 384; x++) if ((x * 7 + y * 13) % 5 === 0) b.set(x, y);
   return b;
 };
-const job = (bitmap = picture(), copies = 1) => ({ bitmap, copies, heat: [{ row: 0, kind: 'text' as const, level: 4 }], feedMm: 12 });
+const job = (bitmap = picture(), copies = 1) => ({ bitmap, copies, heat: [{ row: 0, kind: 'text' as const, level: 4 }], feedMm: 12, backMm: 7 });
 const connected = async () => {
   const device = new FakePrinter();
   const printer = new Printer(quick);
@@ -79,6 +79,14 @@ describe('printing', () => {
     const received = Uint8Array.from(device.rows.slice(60).flatMap((r) => [...r]));
     expect(received).toEqual(b.data);
     expect(printer.getState()).toMatchObject({ phase: 'ready', notice: 'Printed 2 copies.', error: null });
+  });
+
+  it('pulls paper back once, before the first row, however many copies', async () => {
+    const { device, printer } = await connected();
+    expect(await printer.print(job(picture(), 3))).toBe(true);
+    const moves = device.ops.filter((o) => o === 0xa0 || o === 0xa2);
+    expect(moves.slice(0, 3)).toEqual([0xa0, 0xa0, 0xa2]);
+    expect(moves.lastIndexOf(0xa0)).toBe(1);
   });
 
   it('waits while the printer reports a full buffer, and loses nothing', async () => {

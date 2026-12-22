@@ -21,10 +21,11 @@ export interface Settings {
   marginLeft: number;
   marginRight: number;
   feedMm: number;
+  backMm: number;
   heatText: number;
   heatPicture: number;
 }
-export const DEFAULT_SETTINGS: Settings = { marginLeft: 20, marginRight: 20, feedMm: 12, heatText: DEFAULT_HEAT, heatPicture: DEFAULT_HEAT };
+export const DEFAULT_SETTINGS: Settings = { marginLeft: 20, marginRight: 20, feedMm: 12, backMm: 7, heatText: DEFAULT_HEAT, heatPicture: DEFAULT_HEAT };
 
 export interface Page {
   form: ReactNode;
@@ -510,6 +511,8 @@ export function useSetupPage(settings: Settings, set: (change: Partial<Settings>
           <p className="hint">If ruler marks are missing on one side of the test strip, set that margin to at least the number missing.</p>
           <Slider label="Extra paper after printing" unit=" mm" min={0} max={20} value={settings.feedMm} onChange={(feedMm) => set({ feedMm })} />
           <p className="hint">Increase this if the last line stays inside the printer when you tear.</p>
+          <Slider label="Pull paper back before printing" unit=" mm" min={0} max={10} value={settings.backMm} onChange={(backMm) => set({ backMm })} />
+          <p className="hint">Uses the blank paper left after you tear. Lower this if the paper slips out of the roller or the top of a print is missing.</p>
         </section>
         {inApp && <About />}
       </>

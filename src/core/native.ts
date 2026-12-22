@@ -86,8 +86,8 @@ export class NativePrinter {
   }
   /** The Rust side keeps the battery and paper display current by itself. */
   async refreshStatus() {}
-  async print({ bitmap, copies, heat, feedMm }: PrintJob) {
-    return invoke('printer_print', { job: { rows: toBase64(bitmap.data), copies, heat, feedMm } }).then(() => true, () => false);
+  async print({ bitmap, copies, heat, feedMm, backMm }: PrintJob) {
+    return invoke('printer_print', { job: { rows: toBase64(bitmap.data), copies, heat, feedMm, backMm } }).then(() => true, () => false);
   }
 }
 

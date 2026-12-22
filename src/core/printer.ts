@@ -1,7 +1,7 @@
 import type { Bitmap } from './bitmap';
 import { delay } from './delay';
 import {
-  MAX_ROWS, MessageParser, feedFrames, heatedRows, packFrames, stateQuery,
+  MAX_ROWS, MessageParser, backFrames, feedFrames, heatedRows, packFrames, stateQuery,
   type HeatStep, type PrinterStatus,
 } from './protocol';
 import type { Transport } from './transport';
@@ -25,6 +25,8 @@ export interface PrintJob {
   /** The first step must start at row 0. */
   heat: HeatStep[];
   feedMm: number;
+  /** Pulled back before the first row, to use the blank paper left by the last print. */
+  backMm: number;
 }
 
 export interface Timing {
@@ -151,7 +153,7 @@ export class Printer {
       if (before.printing) throw new Error('The printer is still busy with the last print. Try again in a moment.');
 
       const copy = [...heatedRows(job.bitmap, job.heat), ...feedFrames(job.feedMm)];
-      const chunks = packFrames(Array.from({ length: job.copies }, () => copy).flat());
+      const chunks = packFrames([...backFrames(job.backMm), ...Array.from({ length: job.copies }, () => copy).flat()]);
       const total = chunks.reduce((n, c) => n + c.length, 0);
 
       let sent = 0;

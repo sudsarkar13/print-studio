@@ -13,7 +13,7 @@ export const DOTS_WIDE = 384;
 export const DOTS_PER_MM = 8;
 export const MAX_ROWS = 4000;
 
-const OP = { feed: 0xa1, row: 0xa2, state: 0xa3, quality: 0xa4, flow: 0xae, energy: 0xaf, speed: 0xbd, mode: 0xbe } as const;
+const OP = { back: 0xa0, feed: 0xa1, row: 0xa2, state: 0xa3, quality: 0xa4, flow: 0xae, energy: 0xaf, speed: 0xbd, mode: 0xbe } as const;
 
 /**
  * Heat follows the iPrint app's SC03h profile: text and lines start from 8000 in text mode,
@@ -92,17 +92,25 @@ export function heatedRows(bitmap: Bitmap, heat: HeatStep[]): Uint8Array<ArrayBu
   return frames;
 }
 
-export function feedFrames(mm: number): Uint8Array<ArrayBuffer>[] {
+function moveFrames(opcode: number, mm: number): Uint8Array<ArrayBuffer>[] {
   let steps = Math.round(mm * DOTS_PER_MM);
   if (steps <= 0) return [];
   const frames = [frame(OP.speed, [0x19])];
   while (steps > 0) {
     const n = Math.min(steps, 48);
-    frames.push(frame(OP.feed, [n, 0]));
+    frames.push(frame(opcode, [n, 0]));
     steps -= n;
   }
   return frames;
 }
+export const feedFrames = (mm: number) => moveFrames(OP.feed, mm);
+/** Not in the iPrint profile. Tested on an SC03h: it moves paper back by the distance asked for. */
+export const backFrames = (mm: number) => moveFrames(OP.back, mm);
+
+/** Paper left between two prints when the first was not torn off. */
+const MIN_GAP_MM = 2;
+/** How far to pull back, given what was fed out after the last print, so prints never overlap. */
+export const safeBackMm = (wantedMm: number, fedMm: number) => Math.max(0, Math.min(wantedMm, fedMm - MIN_GAP_MM));
 
 /**
  * Group whole frames into writes. A write never splits a frame, so a job can be cancelled between

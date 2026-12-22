@@ -12,6 +12,7 @@ pub const ROW_BYTES: usize = 48;
 pub const MAX_ROWS: usize = 4000;
 const DOTS_PER_MM: f64 = 8.0;
 
+const BACK: u8 = 0xa0;
 const FEED: u8 = 0xa1;
 const ROW: u8 = 0xa2;
 const STATE: u8 = 0xa3;
@@ -92,7 +93,7 @@ pub fn heated_rows(rows: &[u8], heat: &[HeatStep]) -> Vec<Frame> {
     frames
 }
 
-pub fn feed_frames(mm: f64) -> Vec<Frame> {
+fn move_frames(opcode: u8, mm: f64) -> Vec<Frame> {
     let mut steps = (mm * DOTS_PER_MM).round().clamp(0.0, 4000.0) as u32;
     if steps == 0 {
         return Vec::new();
@@ -100,10 +101,19 @@ pub fn feed_frames(mm: f64) -> Vec<Frame> {
     let mut frames = vec![frame(SPEED, &[0x19])];
     while steps > 0 {
         let n = steps.min(48);
-        frames.push(frame(FEED, &[n as u8, 0]));
+        frames.push(frame(opcode, &[n as u8, 0]));
         steps -= n;
     }
     frames
+}
+
+pub fn feed_frames(mm: f64) -> Vec<Frame> {
+    move_frames(FEED, mm)
+}
+
+/// Not in the iPrint profile. Tested on an SC03h: it moves paper back by the distance asked for.
+pub fn back_frames(mm: f64) -> Vec<Frame> {
+    move_frames(BACK, mm)
 }
 
 /// Group whole frames into writes. A write never splits a frame, so a job can be cancelled between
@@ -251,6 +261,13 @@ mod tests {
         assert!(chunks.iter().all(|c| c.len() <= 180 && c.starts_with(&[0x51, 0x78]) && c.ends_with(&[0xff])));
         assert_eq!(chunks.iter().map(Vec::len).sum::<usize>(), bytes);
         assert!(feed_frames(0.0).is_empty());
+    }
+
+    #[test]
+    fn pulls_back_the_same_way_it_feeds() {
+        let sent: Vec<(u8, u8)> = back_frames(7.0).iter().map(|f| (f[2], f[6])).collect();
+        assert_eq!(sent, [(0xbd, 0x19), (0xa0, 48), (0xa0, 8)]);
+        assert!(back_frames(0.0).is_empty());
     }
 
     #[test]
