@@ -1,6 +1,7 @@
 /** What the Rust app provides. In a plain browser `inApp` is false and none of this is used. */
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { documentDir, join } from '@tauri-apps/api/path';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import type { PrintJob, PrinterState } from './printer';
@@ -121,7 +122,10 @@ export async function saveFile(name: string, kind: string, data: Blob | string):
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return true;
   }
-  const path = await save({ defaultPath: `${name}.${kind}`, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
+  const file = `${name}.${kind}`;
+  // Without a folder the list opens inside the shop's database, because that is where the app is working.
+  const start = onAndroid ? file : await documentDir().then((folder) => join(folder, file), () => file);
+  const path = await save({ defaultPath: start, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
   if (!path) return false;
   if (typeof data === 'string') await writeTextFile(path, data);
   else await writeFile(path, new Uint8Array(await data.arrayBuffer()));
