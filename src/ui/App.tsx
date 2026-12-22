@@ -1,0 +1,92 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { NativePrinter, inApp, onAndroid, updates } from '../core/native';
+import { Printer } from '../core/printer';
+import { openLocal, openPaired, pairedPrinters, rememberedPort } from '../core/transport';
+import { useStored } from './fields';
+import { useLabelPage, useLineArtPage, usePicturePage, useQrPage, useReceiptPage, useSetupPage, useTextPage, DEFAULT_SETTINGS, type Settings } from './pages';
+import { useShopPage } from './shop';
+import { PRINTER_KEY, Stage } from './Stage';
+
+const TABS = {
+  shop: ['Shop', 'receipt'],
+  receipt: ['Receipt', 'receipt'],
+  label: ['Label', 'label'],
+  qr: ['QR code', 'QR code'],
+  picture: ['Picture', 'picture'],
+  lineart: ['Line art', 'line art'],
+  text: ['Text', 'text'],
+  setup: ['Printer setup', 'test strip'],
+} as const;
+type Tab = keyof typeof TABS;
+// Diagrams used to be a page of its own.
+if (location.hash === '#diagrams') location.replace('#lineart');
+// Products and sales need the app's database, so a plain browser does not offer them.
+const SHOWN = (Object.keys(TABS) as Tab[]).filter((t) => inApp || t !== 'shop');
+const currentTab = (): Tab => SHOWN.find((t) => t === location.hash.slice(1)) ?? SHOWN[0];
+
+const printer = inApp ? new NativePrinter() : new Printer();
+
+/** Says that a new version is waiting. Quiet the rest of the time. */
+function UpdateBar() {
+  const u = useSyncExternalStore(updates.subscribe, updates.getState);
+  const [problem, setProblem] = useState('');
+  if (u.phase !== 'ready') return null;
+  return (
+    <div className="update" role="status">
+      <p>{problem || (onAndroid ? `Version ${u.version} is available.` : `Version ${u.version} is ready.`)}</p>
+      <button type="button" className="secondary" onClick={() => updates.install().catch((e) => setProblem(String(e)))}>{onAndroid ? 'Get it' : 'Restart to update'}</button>
+    </div>
+  );
+}
+
+export function App() {
+  const [tab, setTab] = useState(currentTab);
+  const [settings, setSettings] = useStored<Settings>('settings', DEFAULT_SETTINGS);
+  const [, refresh] = useState(0);
+
+  useEffect(() => {
+    const change = () => setTab(currentTab());
+    addEventListener('hashchange', change);
+    if (printer instanceof Printer) void (async () => {
+      const name = localStorage.getItem(PRINTER_KEY);
+      if (name && (await pairedPrinters())?.includes(name)) printer.remember(() => openLocal(name), name);
+      else {
+        const port = await rememberedPort();
+        if (port) printer.remember(() => openPaired(port));
+      }
+      refresh((n) => n + 1);
+    })();
+    return () => removeEventListener('hashchange', change);
+  }, []);
+
+  // Every page keeps its state while another is open.
+  const receipt = useReceiptPage(settings);
+  const pages = {
+    shop: useShopPage(receipt.receipt, receipt.look, receipt.lookKey, tab === 'shop'),
+    receipt,
+    label: useLabelPage(settings),
+    qr: useQrPage(settings),
+    picture: usePicturePage(settings),
+    lineart: useLineArtPage(settings),
+    text: useTextPage(settings),
+    setup: useSetupPage(settings, setSettings),
+  };
+
+  return (
+    <div className="app">
+      <div className="editor">
+        <header>
+          <UpdateBar />
+          <h1>Print Studio</h1>
+          <nav aria-label="What to print">
+            {SHOWN.map((t) => (
+              <a key={t} href={`#${t}`} aria-current={t === tab ? 'page' : undefined}>{TABS[t][0]}</a>
+            ))}
+          </nav>
+        </header>
+        <main key={tab}>{pages[tab].form}</main>
+      </div>
+      <Stage tab={tab} page={pages[tab]} noun={TABS[tab][1]} settings={settings} setSettings={setSettings} printer={printer} />
+    </div>
+  );
+}

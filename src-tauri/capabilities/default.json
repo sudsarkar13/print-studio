@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the screen may do. The printer, shop and updates have their own commands in lib.rs.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-save", "dialog:allow-confirm", "fs:allow-write-file", "fs:allow-write-text-file"]
+}

@@ -1,0 +1,16 @@
+node_modules
+dist
+.DS_Store
+*.log
+server/link/*.app
+# Full-size plates. The app carries the small copies in public/anatomy.
+plates/
+src-tauri/target
+src-tauri/gen/schemas
+*.key
+releases/
+# Android build leftovers
+src-tauri/shop-android/android/build/
+src-tauri/shop-android/android/.tauri/
+*.jks
+*.keystore

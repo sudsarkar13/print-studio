@@ -1,0 +1,131 @@
+# Builds and publishes a version. Start it by pushing a tag such as v1.0.1.
+#
+# Needs these repository secrets:
+#   TAURI_SIGNING_PRIVATE_KEY           contents of print-studio-updater.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  empty for that key
+#   ANDROID_KEYSTORE                    print-studio-android.jks as base64
+#   ANDROID_KEYSTORE_PASSWORD           the password in print-studio-android.properties
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  # Baked into the app: where it looks for new versions.
+  PRINT_STUDIO_UPDATES: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: The tag must match the version in the app
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+      - run: npm run typecheck
+      - run: npm test
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: '${{ matrix.target }}' }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev patchelf
+      - run: npm ci
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Print Studio ${{ github.ref_name }}
+          releaseBody: See the list of changes in the repository.
+          # Nobody is offered the update until every system has built.
+          releaseDraft: true
+          args: --target ${{ matrix.target }}
+
+  android:
+    needs: check
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-linux-android }
+      - run: npm ci
+      - name: Android build kit
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "ndk;29.0.14206865" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.jks"
+          printf 'storeFile=%s\npassword=%s\nkeyAlias=print-studio\n' "$RUNNER_TEMP/key.jks" "$PASSWORD" > "$RUNNER_TEMP/key.properties"
+          echo "PRINT_STUDIO_ANDROID_KEY=$RUNNER_TEMP/key.properties" >> "$GITHUB_ENV"
+      - run: npx tauri android build --apk --target aarch64
+      - run: |
+          mkdir out && cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "out/Print-Studio-${GITHUB_REF_NAME#v}.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify out/*.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: out }
+
+  publish:
+    needs: [build, android]
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: android }
+      - name: Add Android to the list of versions
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          apk=$(ls *.apk)
+          npx --yes @tauri-apps/cli@2 signer sign "$apk"
+          gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+          gh release download "$GITHUB_REF_NAME" --pattern latest.json --clobber
+          jq --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$apk" --rawfile sig "$apk.sig" \
+            '.platforms.android = { url: $url, signature: ($sig | rtrimstr("\n")) }' latest.json > new.json && mv new.json latest.json
+          gh release upload "$GITHUB_REF_NAME" latest.json --clobber
+      - name: Every system must have a signed update
+        run: |
+          for system in darwin-aarch64 linux-x86_64 windows-x86_64 android; do
+            jq -e --arg s "$system" '.platforms[$s] | (.signature | length > 0) and (.url | startswith("https://"))' latest.json
+          done
+      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      - name: The update must be downloadable without signing in
+        run: |
+          curl -fsSL --retry 10 --retry-delay 6 --retry-all-errors "$PRINT_STUDIO_UPDATES" | jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v'
+          for url in $(jq -r '.platforms[].url' latest.json | sort -u); do curl -fsSLI -o /dev/null "$url"; done

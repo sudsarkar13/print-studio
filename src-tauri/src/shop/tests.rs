@@ -1,0 +1,114 @@
+//! Runs against real PostgreSQL. One test, because a process can open only one database.
+
+use super::*;
+
+async fn ok(shop: &Shop, action: &str, data: Value) -> Value {
+    shop.act(action, data).await.unwrap_or_else(|e| panic!("{action}: {e}"))
+}
+async fn refused(shop: &Shop, action: &str, data: Value) -> String {
+    shop.act(action, data).await.expect_err("should be refused")
+}
+fn sale(request: u32, total: i64, items: Value) -> Value {
+    json!({ "request": format!("00000000-0000-0000-0000-{request:012}"), "items": items, "currency": "INR", "total": total, "payment": "Cash" })
+}
+async fn stock(shop: &Shop, name: &str) -> Value {
+    let all = ok(shop, "products", json!({})).await;
+    all.as_array().unwrap().iter().find(|p| p["name"] == name).unwrap()["stock"].clone()
+}
+
+#[tokio::test]
+async fn a_day_at_the_shop() {
+    // Left in place afterwards: PostgreSQL still writes to it while the program ends.
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/shop-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    let shop = Shop::new(dir);
+
+    // Products
+    let tea = ok(&shop, "save_product", json!({ "name": "  Masala   chai ", "price": 2000, "stock": "10", "code": "TEA" })).await;
+    assert_eq!((&tea["name"], &tea["stock"]), (&json!("Masala chai"), &json!("10")));
+    let rice = ok(&shop, "save_product", json!({ "name": "Rice, per kg", "price": 12050, "stock": "5.5" })).await;
+    let wrap = ok(&shop, "save_product", json!({ "name": "Gift wrap", "price": 500, "stock": "" })).await;
+    assert!(refused(&shop, "save_product", json!({ "name": "masala CHAI", "price": 1 })).await.contains("already have"));
+    assert!(refused(&shop, "save_product", json!({ "name": "Other", "price": 1, "code": "TEA" })).await.contains("another product"));
+    assert!(refused(&shop, "save_product", json!({ "name": " ", "price": 1 })).await.contains("a name"));
+
+    // A sale with weights, a discount and tax on top: 2 x 20.00 + 1.25 x 120.50 + 5.00 = 195.63
+    let items = json!([
+        { "productId": tea["id"], "name": "Masala chai", "quantity": "2", "price": 2000 },
+        { "productId": rice["id"], "name": "Rice, per kg", "quantity": "1.25", "price": 12050 },
+        { "productId": wrap["id"], "name": "Gift wrap", "quantity": "1", "price": 500 },
+    ]);
+    let mut first = sale(1, 19648, items);
+    first["discount"] = json!(850);
+    first["taxRate"] = json!(500);
+    first["taxName"] = json!("GST");
+    // 19563 - 850 = 18713, plus 5% = 936 (935.65 rounded)
+    first["total"] = json!(19649);
+    let s = ok(&shop, "sell", first.clone()).await;
+    assert_eq!((&s["number"], &s["subtotal"], &s["tax"], &s["total"]), (&json!(1), &json!(19563), &json!(936), &json!(19649)));
+    assert_eq!([stock(&shop, "Masala chai").await, stock(&shop, "Rice, per kg").await, stock(&shop, "Gift wrap").await], [json!("8"), json!("4.25"), Value::Null]);
+
+    // Pressing the button twice records one sale.
+    assert_eq!(ok(&shop, "sell", first).await["number"], 1);
+    assert_eq!(stock(&shop, "Masala chai").await, "8");
+
+    // Refused sales leave nothing behind, and do not use up a number.
+    let one = |q: &str| json!([{ "productId": tea["id"], "name": "Masala chai", "quantity": q, "price": 2000 }]);
+    assert!(refused(&shop, "sell", sale(2, 1999, one("1"))).await.contains("total changed"));
+    assert!(refused(&shop, "sell", sale(2, 0, json!([]))).await.contains("Add something"));
+    assert!(refused(&shop, "sell", sale(2, 0, one("0"))).await.contains("more than zero"));
+    assert_eq!(stock(&shop, "Masala chai").await, "8");
+
+    // Selling more than was counted still records the sale.
+    let big = ok(&shop, "sell", sale(3, 18000, one("9"))).await;
+    assert_eq!((&big["number"], stock(&shop, "Masala chai").await), (&json!(2), json!("-1")));
+
+    // Editing a price while a sale went through must not undo the stock change.
+    let edit = json!({ "id": tea["id"], "name": "Masala chai", "price": 2500, "code": "TEA", "stock": "8", "stockWas": "8" });
+    assert_eq!(ok(&shop, "save_product", edit).await["stock"], "-1");
+
+    // Cancelling puts stock back, once.
+    ok(&shop, "cancel_sale", json!({ "id": big["id"] })).await;
+    assert_eq!(stock(&shop, "Masala chai").await, "8");
+    assert!(refused(&shop, "cancel_sale", json!({ "id": big["id"] })).await.contains("already cancelled"));
+
+    // The day's figures leave cancelled sales out but still list them.
+    let day = json!({ "from": "2020-01-01", "to": "2100-01-01", "timeZone": "Asia/Kolkata" });
+    let report = ok(&shop, "sales", day.clone()).await;
+    assert_eq!((&report["count"], &report["totals"][0]["total"]), (&json!(1), &json!(19649)));
+    assert_eq!(report["sales"].as_array().unwrap().len(), 2);
+    assert_eq!(report["products"][0]["name"], "Rice, per kg");
+    let old = ok(&shop, "sales", json!({ "from": "2020-01-01", "to": "2020-01-02", "timeZone": "Asia/Kolkata" })).await;
+    assert_eq!((&old["count"], &old["sales"]), (&json!(0), &json!([])));
+
+    // A removed product leaves its sales alone and frees its name and code.
+    ok(&shop, "remove_product", json!({ "id": tea["id"] })).await;
+    ok(&shop, "save_product", json!({ "name": "Masala chai", "price": 100, "code": "TEA", "stock": "" })).await;
+    assert_eq!(ok(&shop, "sales", day.clone()).await["sales"][1]["lines"][0]["name"], "Masala chai");
+
+    // Only listed actions reach the database, and values are never run as SQL.
+    assert!(shop.act("import", json!({})).await.is_err());
+    ok(&shop, "save_product", json!({ "name": "'); drop table shop.sale; --", "price": 1 })).await;
+
+    // Backup, change, restore.
+    let file = shop.back_up(true).await.unwrap().unwrap();
+    assert!(shop.back_up(false).await.unwrap().is_none(), "once a day is enough");
+    let before = ok(&shop, "sales", day.clone()).await;
+    ok(&shop, "sell", sale(4, 700, json!([{ "name": "Pen", "quantity": "1", "price": 700 }]))).await;
+    assert!(shop.restore("{\"app\":\"x\"}").await.unwrap_err().contains("not a Print Studio backup"));
+    assert_eq!(ok(&shop, "sales", day.clone()).await["count"], 2, "a bad file changes nothing");
+    shop.restore(&std::fs::read_to_string(&file).unwrap()).await.unwrap();
+    assert_eq!(ok(&shop, "sales", day.clone()).await, before);
+    let next = ok(&shop, "sell", sale(5, 700, json!([{ "name": "Pen", "quantity": "1", "price": 700 }]))).await;
+    assert_eq!(next["number"], 3);
+
+    // A copy opens to PostgreSQL tools while the shop keeps working.
+    let address = shop.open_copy().await.unwrap();
+    assert!(address.starts_with("postgres") && address.contains("127.0.0.1"), "{address}");
+    ok(&shop, "products", json!({})).await;
+
+    // Starting again finds the same records and does not repeat the table changes.
+    prepare(shop.store().await.unwrap()).await.map_err(Failure::explain).unwrap();
+    assert_eq!(ok(&shop, "sales", day).await["count"], 2);
+    shop.close().await;
+}

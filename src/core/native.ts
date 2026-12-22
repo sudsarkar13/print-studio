@@ -1,0 +1,129 @@
+/** What the Rust app provides. In a plain browser `inApp` is false and none of this is used. */
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { save } from '@tauri-apps/plugin-dialog';
+import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import type { PrintJob, PrinterState } from './printer';
+
+export const inApp = isTauri();
+
+/** A value kept in Rust and mirrored here, for useSyncExternalStore. */
+function mirror<T>(event: string, command: string, initial: T) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  const set = (next: T) => {
+    value = next;
+    listeners.forEach((l) => l());
+  };
+  if (inApp) {
+    void (async () => {
+      let heard = false;
+      await listen<T>(event, (e) => {
+        heard = true;
+        set(e.payload);
+      });
+      const now = await invoke<T>(command);
+      if (!heard) set(now);
+    })();
+  }
+  return {
+    getState: () => value,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+export interface FoundPrinter {
+  id: string;
+  name: string;
+}
+const PRINTER_KEY = 'printer';
+
+const toBase64 = (bytes: Uint8Array) => {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};
+
+/** The printer as the Rust app runs it. Same shape as the browser's Printer. */
+export class NativePrinter {
+  private readonly state = mirror<PrinterState>('printer', 'printer_state', {
+    phase: 'disconnected', name: null, status: null, progress: 0, error: null, notice: null,
+  });
+  private chosen = false;
+  getState = this.state.getState;
+  subscribe = this.state.subscribe;
+
+  constructor() {
+    try {
+      const last = JSON.parse(localStorage.getItem(PRINTER_KEY) ?? 'null') as FoundPrinter | null;
+      if (last?.id && inApp) {
+        this.chosen = true;
+        void invoke('printer_remember', { ...last });
+      }
+    } catch {
+      // An unreadable memory of the last printer only means choosing it again.
+    }
+  }
+  get canPrint() {
+    return this.chosen;
+  }
+  find = () => invoke<FoundPrinter[]>('printer_find');
+  async connect(printer: FoundPrinter) {
+    await invoke('printer_connect', { ...printer });
+    this.chosen = true;
+    localStorage.setItem(PRINTER_KEY, JSON.stringify(printer));
+  }
+  async disconnect() {
+    this.chosen = false;
+    localStorage.removeItem(PRINTER_KEY);
+    await invoke('printer_forget');
+  }
+  cancel() {
+    void invoke('printer_cancel');
+  }
+  /** The Rust side keeps the battery and paper display current by itself. */
+  async refreshStatus() {}
+  async print({ bitmap, copies, heat, feedMm }: PrintJob) {
+    return invoke('printer_print', { job: { rows: toBase64(bitmap.data), copies, heat, feedMm } }).then(() => true, () => false);
+  }
+}
+
+/* ---------- Updates ---------- */
+
+export interface UpdateState {
+  phase: 'off' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'installing' | 'failed';
+  current: string;
+  version: string | null;
+  notes: string | null;
+  progress: number | null;
+  error: string | null;
+}
+export const updates = {
+  ...mirror<UpdateState>('updates', 'updates_state', { phase: 'off', current: '', version: null, notes: null, progress: null, error: null }),
+  check: () => invoke('updates_check'),
+  install: () => invoke('updates_install'),
+};
+export const onAndroid = /Android/.test(navigator.userAgent);
+
+/* ---------- Files ---------- */
+
+/** Asks where to save, then writes. False when the person changed their mind. */
+export async function saveFile(name: string, kind: string, data: Blob | string): Promise<boolean> {
+  if (!inApp) {
+    const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type: 'text/plain' }) : data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${name}.${kind}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  }
+  const path = await save({ defaultPath: `${name}.${kind}`, filters: [{ name: kind.toUpperCase(), extensions: [kind] }] });
+  if (!path) return false;
+  if (typeof data === 'string') await writeTextFile(path, data);
+  else await writeFile(path, new Uint8Array(await data.arrayBuffer()));
+  return true;
+}

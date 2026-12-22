@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A strip of paper leaves the printer and curls into a P. -->
+  <rect width="1024" height="1024" fill="#123a4d"/>
+  <!-- the curl: the back of the paper, ending in a torn edge just short of the stem -->
+  <path d="M556 196a196 196 0 0 1 0 392H494l28-34-28-34 28-34-28-34H556a60 60 0 0 0 0-120z" fill="#bfe3d6"/>
+  <!-- the front: stem and top -->
+  <path d="M300 196h258v136H448v440H300z" fill="#fff"/>
+  <!-- printed lines -->
+  <path d="M344 452h60M344 538h60M344 624h60" stroke="#123a4d" stroke-width="34" stroke-linecap="round"/>
+  <!-- the printer, with its slot -->
+  <rect x="196" y="740" width="632" height="112" rx="56" fill="#bfe3d6"/>
+  <rect x="262" y="726" width="224" height="34" rx="17" fill="#0b2836"/>
+  <path d="M300 640h148v96H300z" fill="#fff"/>
+  <path d="M344 624h60" stroke="#123a4d" stroke-width="34" stroke-linecap="round"/>
+</svg>

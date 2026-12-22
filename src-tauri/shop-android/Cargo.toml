@@ -1,0 +1,13 @@
+[package]
+name = "print-studio-shop-android"
+version = "1.0.0"
+description = "PostgreSQL for the shop on Android, through Oliphaunt's Kotlin kit"
+edition = "2024"
+links = "print-studio-shop-android"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = "2.13"
