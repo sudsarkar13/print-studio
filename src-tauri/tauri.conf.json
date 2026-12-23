@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "Print Studio", "width": 1200, "height": 860, "minWidth": 360, "minHeight": 560, "dragDropEnabled": false, "backgroundColor": "#ffffff" }
+      { "title": "Print Studio", "width": 1200, "height": 860, "minWidth": 360, "minHeight": 560, "create": false, "backgroundColor": "#ffffff" }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
@@ -28,5 +28,5 @@
     "android": { "minSdkVersion": 26 },
     "windows": { "nsis": { "installMode": "currentUser" } }
   },
-  "plugins": { "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlFNDBFODI3MzRDRDA4NzkKUldSNUNNMDBKK2hBbnViR0hCS3VjWVhpNEVUM0VLTWpNdUFNR1FUTWttWHlEa1U1YVlMdUJYaWcK", "endpoints": [] } }
+  "plugins": { "fs": { "scopeDroppedPaths": false }, "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlFNDBFODI3MzRDRDA4NzkKUldSNUNNMDBKK2hBbnViR0hCS3VjWVhpNEVUM0VLTWpNdUFNR1FUTWttWHlEa1U1YVlMdUJYaWcK", "endpoints": [] } }
 }

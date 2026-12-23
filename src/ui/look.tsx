@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { copiedFile, inApp, onAndroid, onDroppedFile } from '../core/native';
 import { BORDERS, borderOf, type BorderId } from '../print/borders';
 import plates from '../print/anatomy.data.json';
 import { DIAGRAMS, DIAGRAM_WIDTH, drawDiagram, type Diagram } from '../print/diagrams';
@@ -26,7 +27,7 @@ function shrink(image: CanvasImageSource, width: number, height: number, side: n
 }
 
 /** A chosen picture, kept small enough to remember between visits. */
-export function usePictureFile(key: string, acceptsPaste: () => boolean) {
+export function usePictureFile(key: string) {
   const [source, setSource] = useState<PictureSource | null>(null);
   const [problem, setProblem] = useState('');
   // Two pictures can share a size, so count loads to know the drawing changed.
@@ -75,30 +76,88 @@ export function usePictureFile(key: string, acceptsPaste: () => boolean) {
     image.src = saved;
   }, [key]);
 
-  useEffect(() => {
-    const paste = (e: ClipboardEvent) => {
-      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
-      if (file && acceptsPaste()) void load(file);
-    };
-    addEventListener('paste', paste);
-    return () => removeEventListener('paste', paste);
-  });
-
-  return { source, problem, version, load, clear };
+  return { source, problem, version, load, clear, explain: setProblem };
 }
 type PictureFile = ReturnType<typeof usePictureFile>;
 
-export const PictureDrop = ({ file }: { file: PictureFile }) => (
-  <>
-    <label className="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void file.load(e.dataTransfer.files[0]); }}>
-      <input type="file" accept="image/*" onChange={(e) => { void file.load(e.target.files?.[0]); e.target.value = ''; }} />
-      <strong>{file.source ? 'Choose a different picture' : 'Choose a picture'}</strong>
-      <span>or drop it here, or paste it</span>
-    </label>
-    {file.source && <button type="button" className="quiet start" onClick={file.clear}>Remove picture</button>}
-    {file.problem && <p className="problem" role="alert">{file.problem}</p>}
-  </>
-);
+const NOT_DROPPED = 'That could not be added. Drop a JPG, PNG, WebP or GIF picture saved on this device.';
+const NOT_COPIED = 'No copied picture was found. If you copied a file, drop it here instead.';
+
+const typing = (e: Event) => (e.target as Element).matches('textarea, input:not([type="file"], [type="radio"], [type="checkbox"], [type="range"])');
+/** Linux names a dragged file only as a link, which may also be dragged into a text field. */
+export const carriesFile = (e: DragEvent) => {
+  const types = e.dataTransfer?.types ?? [];
+  return types.includes('Files') || (types.includes('text/uri-list') && !typing(e));
+};
+const pictureIn = (files: FileList | undefined) => [...(files ?? [])].find((f) => f.type.startsWith('image/')) ?? files?.[0];
+const canPaste = !onAndroid && !!navigator.clipboard?.read;
+
+async function copiedPicture(): Promise<File | null> {
+  // Both at once, because the clipboard may only be read straight after a click or a key.
+  const [file, items] = await Promise.all([copiedFile(), navigator.clipboard.read().catch(() => [])]);
+  if (file) return file;
+  for (const item of items) {
+    const type = item.types.find((t) => t.startsWith('image/'));
+    if (type) return new File([await item.getType(type)], 'The copied picture', { type });
+  }
+  return null;
+}
+
+/** Takes a picture dropped anywhere on the page, or pasted, for as long as it is shown. */
+export function PictureDrop({ file }: { file: PictureFile }) {
+  const [over, setOver] = useState(false);
+
+  const add = (found: File | null | undefined, missing: string) => (found ? void file.load(found) : file.explain(missing));
+  const pasteCopied = async () => add(await copiedPicture().catch(() => null), NOT_COPIED);
+
+  const onDrop = useEffectEvent((found: File | null | undefined) => {
+    setOver(false);
+    add(found, NOT_DROPPED);
+  });
+  const onPaste = useEffectEvent((e: ClipboardEvent) => {
+    const types = e.clipboardData?.types ?? [];
+    if (typing(e) && (types.includes('text/plain') || types.includes('text/uri-list'))) return;
+    const pasted = pictureIn(e.clipboardData?.files);
+    if (!pasted && inApp) void pasteCopied();
+    else add(pasted, NOT_COPIED);
+  });
+
+  useEffect(() => {
+    const hover = (e: DragEvent) => carriesFile(e) && setOver(true);
+    const leave = (e: DragEvent) => !e.relatedTarget && setOver(false);
+    const drop = (e: DragEvent) => carriesFile(e) && onDrop(pictureIn(e.dataTransfer?.files));
+    const paste = (e: ClipboardEvent) => onPaste(e);
+    addEventListener('dragover', hover);
+    addEventListener('dragleave', leave);
+    addEventListener('drop', drop);
+    addEventListener('paste', paste);
+    const stop = onDroppedFile((dropped) => onDrop(dropped));
+    return () => {
+      removeEventListener('dragover', hover);
+      removeEventListener('dragleave', leave);
+      removeEventListener('drop', drop);
+      removeEventListener('paste', paste);
+      stop();
+    };
+  }, []);
+
+  return (
+    <>
+      <label className="drop" data-over={over || undefined}>
+        <input type="file" accept="image/*" onChange={(e) => { void file.load(e.target.files?.[0]); e.target.value = ''; }} />
+        <strong>{file.source ? 'Choose a different picture' : 'Choose a picture'}</strong>
+        <span>or drop it here, or paste it</span>
+      </label>
+      {(canPaste || file.source) && (
+        <div className="actions">
+          {canPaste && <button type="button" className="quiet" onClick={() => void pasteCopied()}>Paste picture</button>}
+          {file.source && <button type="button" className="quiet" onClick={file.clear}>Remove picture</button>}
+        </div>
+      )}
+      {file.problem && <p className="problem" role="alert">{file.problem}</p>}
+    </>
+  );
+}
 
 /* ---------- Pickers that show the real thing ---------- */
 
@@ -305,7 +364,7 @@ interface Decoration {
 
 export function useLook(page: string, settings: Settings) {
   const [d, set] = useStored<Decoration>(`${page}-look`, { border: 'none', art: 'none', graphic: 'storefront', mm: 14, photo: false, textPercent: 100, oneLine: false });
-  const file = usePictureFile(`${page}-art`, () => location.hash === `#${page}` && d.art === 'picture');
+  const file = usePictureFile(`${page}-art`);
 
   const value: Look = {
     marginLeft: settings.marginLeft,

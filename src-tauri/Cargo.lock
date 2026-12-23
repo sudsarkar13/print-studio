@@ -3043,6 +3043,7 @@ name = "print-studio"
 version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
+ "gtk",
  "libc",
  "oliphaunt",
  "print-studio-shop-android",

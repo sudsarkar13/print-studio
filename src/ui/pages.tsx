@@ -226,7 +226,7 @@ interface PictureDoc {
 }
 
 export function usePicturePage(settings: Settings): Page {
-  const file = usePictureFile('picture-file', () => location.hash === '#picture');
+  const file = usePictureFile('picture-file');
   const [turned, setTurned] = useState(false);
   const [p, set] = useStored<PictureDoc>('picture', { type: 'picture', graphic: 'heart', style: 'smooth', brightness: 10, contrast: 10 });
   const [border, setBorder] = useStored<Pick<Look, 'border'>>('picture-border', { border: 'none' });
@@ -298,7 +298,7 @@ const SAVE_SCALE = 5.5;
 const ENGRAVING: PictureOptions = { style: 'punchy', brightness: 8, contrast: 22 };
 
 export function useLineArtPage(settings: Settings): Page {
-  const file = usePictureFile('lineart-file', () => location.hash === '#lineart');
+  const file = usePictureFile('lineart-file');
   const [d, set] = useStored<LineArtDoc>('lineart', {
     from: 'library', item: oldDiagram(), labels: 'names', plateStyle: 'engraving', plateLabels: 'names', title: true,
     detail: 55, thickness: 2, edges: true, cleanup: 35, turned: false, strips: 1, border: 'none',

@@ -131,3 +131,20 @@ export async function saveFile(name: string, kind: string, data: Blob | string):
   else await writeFile(path, new Uint8Array(await data.arrayBuffer()));
   return true;
 }
+
+/* ---------- Pictures the page is not given on Linux ---------- */
+
+interface GivenPicture {
+  name: string;
+  data: string;
+}
+const toFile = (given: GivenPicture | null) => given && new File([Uint8Array.from(atob(given.data), (c) => c.charCodeAt(0))], given.name);
+
+export const copiedFile = async () => (inApp ? toFile(await invoke<GivenPicture | null>('copied_picture')) : null);
+
+/** Tells of a drop, with null when it held no picture. */
+export function onDroppedFile(take: (file: File | null) => void): () => void {
+  if (!inApp) return () => {};
+  const listening = listen<GivenPicture | null>('dropped', (e) => take(toFile(e.payload)));
+  return () => void listening.then((stop) => stop());
+}

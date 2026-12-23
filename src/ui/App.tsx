@@ -3,6 +3,7 @@ import { NativePrinter, inApp, onAndroid, updates } from '../core/native';
 import { Printer } from '../core/printer';
 import { openLocal, openPaired, pairedPrinters, rememberedPort } from '../core/transport';
 import { useStored } from './fields';
+import { carriesFile } from './look';
 import { useLabelPage, useLineArtPage, usePicturePage, useQrPage, useReceiptPage, useSetupPage, useTextPage, DEFAULT_SETTINGS, type Settings } from './pages';
 import { useShopPage } from './shop';
 import { PRINTER_KEY, Stage } from './Stage';
@@ -57,6 +58,17 @@ export function App() {
       refresh((n) => n + 1);
     })();
     return () => removeEventListener('hashchange', change);
+  }, []);
+
+  // A file dropped outside a picture box would otherwise open in place of the app.
+  useEffect(() => {
+    const stay = (e: DragEvent) => carriesFile(e) && e.preventDefault();
+    addEventListener('dragover', stay);
+    addEventListener('drop', stay);
+    return () => {
+      removeEventListener('dragover', stay);
+      removeEventListener('drop', stay);
+    };
   }, []);
 
   // Every page keeps its state while another is open.

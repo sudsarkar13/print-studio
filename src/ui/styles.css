@@ -140,7 +140,7 @@ input[readonly] { background: var(--mint-pale); }
 .picker input:focus-visible + span { outline: 3px solid var(--navy); outline-offset: 2px; }
 
 .drop { position: relative; display: grid; justify-items: center; padding: 2.25rem 1rem; border: 2px dashed var(--control-line); border-radius: 0.75rem; }
-.drop:hover, .drop:focus-within { background: var(--mint-pale); border-color: var(--navy); }
+.drop:hover, .drop:focus-within, .drop[data-over] { background: var(--mint-pale); border-color: var(--navy); }
 .drop input { position: absolute; inset: 0; opacity: 0; }
 .editor .problem { color: var(--roll-end); font-weight: 700; }
 

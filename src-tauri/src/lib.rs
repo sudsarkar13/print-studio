@@ -1,6 +1,8 @@
 mod ble;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod pictures;
 mod printer;
 mod protocol;
 mod shop;
@@ -12,7 +14,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder};
+#[cfg(target_os = "linux")]
+use tauri::{DragDropEvent, WindowEvent};
 
 #[cfg(not(target_os = "linux"))]
 use ble::Ble as Radio;
@@ -99,6 +103,15 @@ async fn shop_open_copy(shop: State<'_, Shop>) -> Result<String, String> {
     }
 }
 
+/// A picture file copied in the file manager, on Linux only.
+#[tauri::command]
+fn copied_picture() -> Option<Value> {
+    #[cfg(target_os = "linux")]
+    return pictures::copied().and_then(|picture| serde_json::to_value(picture).ok());
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 #[tauri::command]
 fn updates_state(updates: State<'_, Updates>) -> updates::State {
     updates.state()
@@ -169,11 +182,26 @@ pub fn run() {
                     handle.state::<Printing>().refresh().await;
                 }
             });
+            let mut window = app.config().app.windows[0].clone();
+            // Only on Linux is the page not given a dropped file, so there the app takes it.
+            window.drag_drop_enabled = cfg!(target_os = "linux");
+            let window = WebviewWindowBuilder::from_config(app, &window)?.enable_clipboard_access().build()?;
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                        let _ = handle.emit("dropped", pictures::first(paths));
+                    }
+                });
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = window;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             printer_state, printer_find, printer_connect, printer_remember, printer_forget, printer_cancel, printer_print,
-            shop_act, shop_export, shop_restore, shop_open_copy, updates_state, updates_check, updates_install
+            shop_act, shop_export, shop_restore, shop_open_copy, copied_picture, updates_state, updates_check, updates_install
         ])
         .build(tauri::generate_context!())
         .expect("Print Studio could not start")
