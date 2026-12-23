@@ -2,7 +2,7 @@ import type { Bitmap, PictureOptions } from '../core/bitmap';
 import { DOTS_WIDE, HEAT_LEVELS, type HeatStep } from '../core/protocol';
 import { CURRENCIES, formatMoney, parseMoney, parsePercent, parseQuantity, type Currency } from './money';
 import type { GraphicId } from './graphics';
-import { LayoutError, PAPER_MM, Sheet, renderAlong, type Look, type PictureSource } from './sheet';
+import { LayoutError, PAPER_MM, Sheet, fitAcross, fitAlong, renderAlong, type Align, type Line, type Look, type PictureSource } from './sheet';
 
 /* ---------- Receipt ---------- */
 
@@ -215,27 +215,74 @@ export function renderQr(q: QrDocument, look: Look): Bitmap {
 
 /* ---------- Text ---------- */
 
+/** What a line has of its own. Anything missing follows the rest of the text. */
+export interface LineStyle {
+  size?: number;
+  bold?: boolean;
+  align?: Align;
+}
 export interface TextDocument {
   text: string;
+  /** One for each line of the text, in order. Lines past the end have nothing of their own. */
+  lines: LineStyle[];
   size: number;
   bold: boolean;
-  align: 'left' | 'center' | 'right';
+  align: Align;
   /** Keep every typed line whole by shrinking the text, instead of wrapping it. */
   oneLine: boolean;
   /** Run along the paper instead of across it. */
   sideways: boolean;
 }
 
+const typedLines = (t: TextDocument): Line[] =>
+  t.text.replace(/\s+$/, '').split(/\r?\n/).map((text, i) => {
+    const { size, bold, align } = t.lines[i] ?? {};
+    return { text, size: size ?? t.size, weight: bold ?? t.bold ? 700 : 500, align: align ?? t.align, own: size !== undefined };
+  });
+
+/** The lines at the sizes they really print at. Empty lines at the end are left out. */
+export function printedLines(t: TextDocument, look: Look): Line[] {
+  const lines = typedLines(t);
+  if (t.sideways) return fitAlong(lines, look);
+  return t.oneLine ? fitAcross(lines, look) : lines;
+}
+
+const breaks = (text: string) => text.split('\n').length - 1;
+
+/** Moves each line's style along with it when the text is edited. `caret` is where the edit ended. */
+export function keepStyles(before: string, after: string, caret: number, lines: LineStyle[]): LineStyle[] {
+  if (!after) return [];
+  // What stayed the same at the end, then at the start. The rest is what was replaced.
+  let tail = before.endsWith(after.slice(caret)) ? after.length - caret : 0;
+  let head = 0;
+  const shorter = Math.min(before.length, after.length);
+  while (head < shorter - tail && before[head] === after[head]) head++;
+  while (tail < shorter - head && before.at(-tail - 1) === after.at(-tail - 1)) tail++;
+
+  const first = breaks(before.slice(0, head));
+  const last = breaks(before.slice(0, before.length - tail));
+  const added = breaks(after.slice(head, after.length - tail));
+  const style = (i: number) => lines[i] ?? {};
+  // Removing everything in front of a line leaves that line as it was.
+  const joined = head + tail === after.length && tail > 0 && before[before.length - tail] !== '\n' && (!head || before[head - 1] === '\n');
+  return [
+    ...Array.from({ length: first }, (_, i) => style(i)),
+    // A new line starts out like the one it was typed in.
+    ...Array.from({ length: added }, (_, i) => style(Math.min(first + i, last))),
+    style(added || joined ? last : first),
+    ...lines.slice(last + 1),
+  ];
+}
+
 export function renderText(t: TextDocument, look: Look): Bitmap {
   if (!t.text.trim()) throw new LayoutError('Type something to print.');
-  const text = t.text.replace(/\s+$/, '');
-  const weight = t.bold ? 700 : 500;
-  if (t.sideways) return renderAlong(text, { size: t.size, weight, align: t.align }, look);
+  if (t.sideways) return renderAlong(typedLines(t), look);
   // This page has an exact size of its own, so the general scale does not apply.
   const s = new Sheet({ ...look, textScale: 1, oneLine: t.oneLine });
   s.space(4);
   s.art();
-  s.text(text, { size: t.size, weight, align: t.align });
+  // An empty line is as tall as its text would be.
+  for (const line of printedLines(t, look)) s.text(line.text || ' ', line);
   s.space(8);
   return s.finish();
 }

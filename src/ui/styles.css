@@ -58,6 +58,12 @@ legend { margin-bottom: 0.3rem; }
 .segments span { display: block; padding: 0.4rem 0.875rem; border-radius: 0.5rem; }
 .segments span:hover { background: var(--mint); }
 .segments input:checked + span { background: var(--navy); color: var(--white); }
+.segments button { padding: 0.5rem 0.75rem; border: 0; border-radius: 0.5rem; background: none; }
+.segments button:hover:not(:disabled, [aria-pressed='true']) { background: var(--mint); }
+.segments button[aria-pressed='true'] { background: var(--navy); color: var(--white); }
+.segments button:disabled { opacity: 0.55; }
+.segments svg { display: block; width: 1.375rem; height: 1.375rem; fill: currentColor; }
+.tools { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.25rem 0.625rem; }
 .segments input:focus-visible + span { outline: 3px solid var(--navy); outline-offset: 2px; }
 
 .items { display: grid; gap: 0.5rem; }

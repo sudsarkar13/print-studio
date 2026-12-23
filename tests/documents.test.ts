@@ -1,9 +1,9 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ditherPicture, type Bitmap } from '../src/core/bitmap';
-import { qrContent, receiptTotals, renderHeatTest, renderLabel, renderPicture, renderQr, renderReceipt, renderTestStrip, renderText, upiLink, type Receipt } from '../src/print/documents';
+import { keepStyles, printedLines, qrContent, receiptTotals, renderHeatTest, renderLabel, renderPicture, renderQr, renderReceipt, renderTestStrip, renderText, upiLink, type Receipt } from '../src/print/documents';
 import { formatMoney, parseMoney, parseQuantity } from '../src/print/money';
-import { MIN_TEXT, PRINT_FONT, fittedTextSize, type Look } from '../src/print/sheet';
+import { MIN_TEXT, PRINT_FONT, type Look } from '../src/print/sheet';
 import { label, plain, qr, save, scanBarcode, scanQr, setUpCanvas } from './helpers';
 
 beforeAll(setUpCanvas);
@@ -71,13 +71,13 @@ describe('problems are explained, not printed', () => {
   it('content that does not fit', () => {
     expect(() => renderLabel({ ...label, height: 30 }, plain)).not.toThrow();
     expect(() => renderLabel({ ...label, codeType: 'qr', height: 30 }, plain)).toThrow(/label is 30 mm/);
-    expect(() => renderText({ text: 'line\n'.repeat(400), size: 28, bold: false, align: 'left', oneLine: false, sideways: false }, plain)).toThrow(/50 cm/);
+    expect(() => renderText({ text: 'line\n'.repeat(400), lines: [], size: 28, bold: false, align: 'left', oneLine: false, sideways: false }, plain)).toThrow(/50 cm/);
   });
 });
 
 describe('layout', () => {
   it('keeps text inside the margins, even one very long word', () => {
-    const b = renderText({ text: `${'W'.repeat(80)}\nshort words that need to wrap onto another line`, size: 28, bold: true, align: 'left', oneLine: false, sideways: false }, plain);
+    const b = renderText({ text: `${'W'.repeat(80)}\nshort words that need to wrap onto another line`, lines: [], size: 28, bold: true, align: 'left', oneLine: false, sideways: false }, plain);
     for (let y = 0; y < b.height; y++) for (const x of [0, 10, 17, 366, 375, 383]) expect(b.get(x, y)).toBe(false);
   });
   it('has the rupee sign in the print font', () => {
@@ -146,7 +146,7 @@ it('heat test covers every level in order, inside the print', () => {
 
 describe('text size and one-line fitting', () => {
   const code = 'AB12-CD34-EF56-GH78-IJ90-KL12';
-  const text = { text: code, size: 38, bold: true, align: 'center' as const, oneLine: true, sideways: false };
+  const text = { text: code, lines: [], size: 38, bold: true, align: 'center' as const, oneLine: true, sideways: false };
   /** Rows of ink separated by blank rows, which is how many lines a reader sees. */
   const bands = (b: Bitmap) => {
     let n = 0;
@@ -177,10 +177,10 @@ describe('text size and one-line fitting', () => {
   });
 
   it('uses the largest size that fits, and leaves short text alone', () => {
-    const size = fittedTextSize(code, 38, 700, plain);
+    const size = printedLines(text, plain)[0].size;
     expect(bands(renderText({ ...text, size, oneLine: false }, plain))).toBe(1);
     expect(bands(renderText({ ...text, size: size + 1, oneLine: false }, plain))).toBe(2);
-    expect(fittedTextSize('OK', 38, 700, plain)).toBe(38);
+    expect(printedLines({ ...text, text: 'OK' }, plain)[0].size).toBe(38);
   });
 
   it('prints smaller than the old smallest preset', () => {
@@ -209,6 +209,40 @@ describe('text size and one-line fitting', () => {
     expect(Math.max(...foot)).toBeLessThan(192);
   });
 
+  it('gives one line its own size without changing the others', () => {
+    const list = { ...text, text: 'Shop\nMilk\nBread', size: 28, align: 'left' as const };
+    const sizes = (lines: object[], more = {}) => printedLines({ ...list, ...more, lines }, plain).map((l) => l.size);
+    expect(sizes([{ size: 60 }])).toEqual([60, 28, 28]);
+    // Too wide for the paper, so only that line shrinks.
+    const [wide, ...rest] = sizes([{ size: 200 }], { text: 'Shop name\nMilk\nBread' });
+    expect(wide).toBeLessThan(200);
+    expect(rest).toEqual([28, 28]);
+    const print = (lines: object[], more = {}) => renderText({ ...list, ...more, lines }, plain);
+    expect(print([{ size: 60 }]).height).toBe(print([]).height + 75 - 35);
+    expect(bands(save('text-line-sizes', print([{ size: 60, align: 'center' }, { bold: false }, { align: 'right' }])))).toBe(3);
+    const along = printedLines({ ...list, size: 200, sideways: true, lines: [{ size: 100 }] }, plain).map((l) => l.size);
+    expect(along[1]).toBe(along[2]);
+    expect(along[1]).toBeGreaterThan(along[0]);
+  });
+
+  it('lines up columns after a tab, whatever the size of the line', () => {
+    const at = (typed: string, more = {}) => {
+      const b = renderText({ ...text, text: typed, size: 28, align: 'left', ...more }, plain);
+      let x = b.width - 1;
+      while (!Array.from({ length: b.height }, (_, y) => b.get(x, y)).some(Boolean)) x--;
+      return x;
+    };
+    for (const word of ['Milk', 'Bread']) expect(at(`${word}\t|`)).toBe(at('Tea\t|'));
+    expect(at('Tea\t\t|')).toBe(at('Tea\t|') + 80);
+    expect(at('Bread rolls\t|')).toBe(at('Tea\t\t|'));
+    // The bar itself is thinner at a small size.
+    expect(Math.abs(at('Tea\t|', { size: 18 }) - at('Tea\t|'))).toBeLessThanOrEqual(4);
+    // Tabs left at the end of a line cannot be seen, so they must not stop the print.
+    expect(at('Tea\t\t\t\t\t\t')).toBe(at('Tea'));
+    expect(() => at('Tea\t\t\t\t\t\t20')).toThrow(/too many tabs/);
+    save('text-columns', renderText({ ...text, text: 'Milk\t\t20\nBread rolls\t85', size: 28, align: 'left', lines: [{ size: 20 }] }, plain));
+  });
+
   it('scales text on receipts and labels while totals stay whole', () => {
     const small = renderReceipt(receipt, { ...plain, textScale: 0.6 });
     expect(small.height).toBeLessThan(renderReceipt(receipt, plain).height);
@@ -218,5 +252,28 @@ describe('text size and one-line fitting', () => {
     const named = { ...label, name: 'Organic basmati rice extra long grain' };
     expect(renderLabel(named, { ...plain, oneLine: true }).height).toBeLessThan(renderLabel(named, plain).height);
     expect(scanBarcode(renderLabel(label, { ...plain, textScale: 2 }))).toBe('RICE-1KG');
+  });
+});
+
+describe('line styles follow their lines while typing', () => {
+  const [a, b, c] = [{ size: 50 }, { bold: true }, { align: 'right' as const }];
+  /** Edits `|`-marked text: the bar is where the cursor ends up. */
+  const type = (before: string, after: string, lines = [a, b, c]) => keepStyles(before, after.replace('|', ''), after.indexOf('|'), lines);
+
+  it.each([
+    ['typing in a line', 'one\ntwo\nsix', 'one\ntwox|\nsix', [a, b, c]],
+    ['Enter at the end of a line', 'one\ntwo\nsix', 'one\n|\ntwo\nsix', [a, a, b, c]],
+    ['Enter in the middle', 'one\ntwo\nsix', 'one\nt\n|wo\nsix', [a, b, b, c]],
+    ['joining a line to the one above', 'one\ntwo\nsix', 'one|two\nsix', [a, c]],
+    ['removing an empty line above', '\ntwo\nsix', '|two\nsix', [b, c]],
+    ['removing a whole line', 'one\ntwo\nsix', 'one\n|six', [a, c]],
+    ['removing the first line', 'one\ntwo\nsix', '|two\nsix', [b, c]],
+    ['moving every line in', 'one\ntwo\nsix', '\tone\n\ttwo\n\tsix|', [a, b, c]],
+    ['pasting lines in the middle', 'one\ntwo\nsix', 'one\nx\ny\nz|two\nsix', [a, b, b, b, c]],
+    ['removing everything', 'one\ntwo\nsix', '|', []],
+  ])('%s', (_, before, after, expected) => expect(type(before, after)).toEqual(expected));
+
+  it('fills in lines that had nothing of their own', () => {
+    expect(type('one\ntwo', 'one\ntwo\n|', [])).toEqual([{}, {}, {}]);
   });
 });

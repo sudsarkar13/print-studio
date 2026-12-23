@@ -3,7 +3,7 @@ import type { Bitmap, PictureOptions, PictureStyle } from '../core/bitmap';
 import { toLineArt, type LineArtOptions } from '../core/lineart';
 import { DEFAULT_HEAT, DOTS_WIDE, HEAT_LEVELS, type HeatKind, type HeatStep } from '../core/protocol';
 import {
-  renderHeatTest, renderLabel, renderPicture, renderQr, renderReceipt, renderTestStrip, renderText,
+  printedLines, renderHeatTest, renderLabel, renderPicture, renderQr, renderReceipt, renderTestStrip, renderText,
   type Label, type QrDocument, type Receipt, type ReceiptItem, type TextDocument,
 } from '../print/documents';
 import { inApp, onAndroid, saveFile, updates } from '../core/native';
@@ -12,7 +12,8 @@ import { DIAGRAM_WIDTH, drawDiagram, type LabelMode } from '../print/diagrams';
 import type { GraphicId } from '../print/graphics';
 import { CURRENCIES, type Currency } from '../print/money';
 import { stripsToRead, type PlateMode } from '../print/plates';
-import { LayoutError, MAX_TEXT, MIN_TEXT, PAPER_MM, fittedTextSize, type Look } from '../print/sheet';
+import { LayoutError, MAX_TEXT, MIN_TEXT, PAPER_MM, type Look } from '../print/sheet';
+import { TextEditor } from './editor';
 import { Choice, ExactSlider, Slider, TextArea, TextField, useStored } from './fields';
 import { BorderPicker, DrawingPicker, GraphicPicker, PictureDrop, drawingOf, useLook, usePictureFile, usePlate } from './look';
 
@@ -430,10 +431,11 @@ const TEXT_PRESETS = [[16, 'Tiny'], [22, 'Small'], [28, 'Medium'], [38, 'Large']
 export function useTextPage(settings: Settings): Page {
   const look = useLook('text', settings);
   const [t, set] = useStored<TextDocument>('text', {
-    text: 'Shopping list\n\n- Milk\n- Bread\n- Printer paper', size: 28, bold: false, align: 'left', oneLine: true, sideways: false,
+    text: 'Shopping list\n\n- Milk\n- Bread\n- Printer paper', lines: [], size: 28, bold: false, align: 'left', oneLine: true, sideways: false,
   });
-  const shrinks = t.oneLine && !t.sideways && !!t.text.trim();
-  const fitted = shrinks ? fittedTextSize(t.text.replace(/\s+$/, ''), t.size, t.bold ? 700 : 500, look.value) : t.size;
+  const shared = printedLines(t, look.value).find((line) => !line.own);
+  const fitted = t.oneLine && !t.sideways && shared ? Math.max(MIN_TEXT, shared.size) : t.size;
+  const changed = t.lines.some((line) => Object.values(line).some((v) => v !== undefined));
   return {
     heatKind: 'text',
     render: () => renderText(t, look.value),
@@ -442,7 +444,8 @@ export function useTextPage(settings: Settings): Page {
       <>
         <section>
           <h2>Text</h2>
-          <TextArea label="What to print" rows={9} value={t.text} onChange={(text) => set({ text })} />
+          <TextEditor doc={t} look={look.value} size={fitted} onChange={set} />
+          {changed && <p className="hint">The settings below are for the rest of the text. Lines you changed above keep what you gave them.</p>}
           <Choice label="Size" value={t.size} options={TEXT_PRESETS} onChange={(size) => set({ size })} />
           <ExactSlider
             label="Exact size" min={MIN_TEXT} max={MAX_TEXT} value={t.size} onChange={(size) => set({ size })}

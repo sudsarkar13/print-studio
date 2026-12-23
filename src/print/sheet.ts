@@ -50,8 +50,29 @@ export const MAX_TEXT = 200;
 const setFont = (ctx: CanvasRenderingContext2D, size: number, weight: number) => {
   ctx.font = `${weight} ${size}px "${PRINT_FONT}", sans-serif`;
 };
-const untab = (text: string) => text.replace(/\t/g, '    ');
 const lineStep = (size: number) => Math.round(size * 1.25);
+
+/** Tab stops are the same distance apart at every text size, so columns line up. */
+export const TAB = 10 * DOTS_PER_MM;
+/** The parts of a line between its tabs, each with the place it starts. */
+function tabbed(ctx: CanvasRenderingContext2D, line: string) {
+  let width = 0;
+  // Tabs with nothing after them take no room.
+  const parts = line.replace(/\t+$/, '').split('\t').map((text, i) => {
+    // A stop closer than half a digit is skipped, as browsers do in a text box.
+    if (i) width = (Math.floor((width + ctx.measureText('0').width / 2) / TAB) + 1) * TAB;
+    const x = width;
+    width += ctx.measureText(text).width;
+    return { text, x };
+  });
+  return { parts, width };
+}
+const widthOf = (ctx: CanvasRenderingContext2D, line: string) => tabbed(ctx, line).width;
+function drawLine(ctx: CanvasRenderingContext2D, line: string, x: number, y: number, align: Align) {
+  const { parts, width } = tabbed(ctx, line);
+  const left = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
+  for (const part of parts) ctx.fillText(part.text, left + part.x, y);
+}
 
 let measuring: CanvasRenderingContext2D | null = null;
 /** The largest size, up to `size`, at which every line fits in `width`. */
@@ -59,21 +80,25 @@ export function fitSize(lines: string[], size: number, weight: number, width: nu
   const ctx = (measuring ??= createCanvas(8, 8).getContext('2d')!);
   const widest = (at: number) => {
     setFont(ctx, at, weight);
-    return Math.max(0, ...lines.map((line) => ctx.measureText(line).width));
+    return Math.max(0, ...lines.map((line) => widthOf(ctx, line)));
   };
-  let fitted = size;
-  const natural = widest(size);
-  if (natural > width) fitted = Math.floor((size * width) / natural);
-  while (fitted > 1 && widest(fitted) > width) fitted--;
-  return fitted;
+  if (widest(size) <= width) return size;
+  let [fits, over] = [1, size];
+  while (over - fits > 1) {
+    const middle = Math.floor((fits + over) / 2);
+    if (widest(middle) <= width) fits = middle;
+    else over = middle;
+  }
+  return fits;
 }
 
 const TOO_LONG = 'A line is too long to read on one line at this width. Print it sideways, shorten it, or let long lines wrap.';
+const TOO_MANY_TABS = 'There are too many tabs on one line. Remove some, or let long lines wrap.';
 
 /** A problem the person can fix by changing what they typed. */
 export class LayoutError extends Error {}
 
-type Align = 'left' | 'center' | 'right';
+export type Align = 'left' | 'center' | 'right';
 interface TextStyle {
   size?: number;
   weight?: 500 | 700;
@@ -127,8 +152,8 @@ export class Sheet {
 
   /** The size that keeps each line whole, or an explanation when none is readable. */
   private shrink(text: string, size: number, weight: number, width: number) {
-    const fitted = fitSize(untab(text).split(/\r?\n/), size, weight, width);
-    if (fitted < MIN_TEXT) throw new LayoutError(TOO_LONG);
+    const fitted = fitSize(text.split(/\r?\n/), size, weight, width);
+    if (fitted < MIN_TEXT) throw new LayoutError(text.includes('\t') ? TOO_MANY_TABS : TOO_LONG);
     return fitted;
   }
 
@@ -138,10 +163,10 @@ export class Sheet {
 
   private wrap(text: string, width: number): string[] {
     const lines: string[] = [];
-    for (const paragraph of untab(text).split(/\r?\n/)) {
+    for (const paragraph of text.split(/\r?\n/)) {
       let line = '';
       for (const token of paragraph.split(/(\s+)/)) {
-        if (this.ctx.measureText((line + token).trimEnd()).width <= width) {
+        if (widthOf(this.ctx, (line + token).trimEnd()) <= width) {
           line += token;
           continue;
         }
@@ -149,7 +174,7 @@ export class Sheet {
         line = '';
         // A single word wider than the paper is split wherever it has to be.
         for (const char of token.trimStart()) {
-          if (line && this.ctx.measureText(line + char).width > width) {
+          if (line && widthOf(this.ctx, line + char) > width) {
             lines.push(line);
             line = '';
           }
@@ -164,9 +189,8 @@ export class Sheet {
   private drawLines(lines: string[], left: number, width: number, size: number, align: Align) {
     const step = lineStep(size);
     this.reserve(lines.length * step);
-    this.ctx.textAlign = align;
     const x = align === 'left' ? left : align === 'right' ? left + width : left + Math.round(width / 2);
-    lines.forEach((line, i) => this.ctx.fillText(line, x, this.y + i * step + size));
+    lines.forEach((line, i) => drawLine(this.ctx, line, x, this.y + i * step + size, align));
     return lines.length * step;
   }
 
@@ -175,7 +199,7 @@ export class Sheet {
     let at = this.scaled(size);
     if (oneLine) at = this.shrink(text, at, weight, this.width);
     this.font(at, weight);
-    const lines = oneLine ? untab(text).split(/\r?\n/) : this.wrap(text, this.width);
+    const lines = oneLine ? text.split(/\r?\n/) : this.wrap(text, this.width);
     this.y += this.drawLines(lines, this.left, this.width, at, align);
   }
 
@@ -184,7 +208,7 @@ export class Sheet {
     // The value is usually money, so it shrinks before it is ever split.
     const at = this.shrink(value, this.scaled(size), weight, this.width);
     this.font(at, weight);
-    const valueWidth = Math.ceil(this.ctx.measureText(value).width);
+    const valueWidth = Math.ceil(widthOf(this.ctx, value));
     const labelWidth = this.width - valueWidth - 16;
     if (labelWidth < 80) {
       this.drawPart(label, this.width, at, weight, 'left');
@@ -203,7 +227,7 @@ export class Sheet {
     this.font(at, weight);
     // Smaller text beside a full-size value still sits on the same baseline.
     this.y += size - at;
-    this.y += this.drawLines(this.look.oneLine ? untab(text).split(/\r?\n/) : this.wrap(text, width), this.left, width, at, align);
+    this.y += this.drawLines(this.look.oneLine ? text.split(/\r?\n/) : this.wrap(text, width), this.left, width, at, align);
   }
 
   rule(style: 'dashed' | 'solid' = 'dashed') {
@@ -354,46 +378,66 @@ export class Sheet {
   }
 }
 
+/** One typed line and how it prints. */
+export interface Line {
+  text: string;
+  size: number;
+  weight: 500 | 700;
+  align: Align;
+  /** Has a size of its own, instead of sharing one with the other lines. */
+  own: boolean;
+}
+
+/** Shrinks lines until each fits. A line with its own size shrinks alone, and the rest stay equal. */
+function fitLines(lines: Line[], width: number): Line[] {
+  const sizes = lines.map((line) => fitSize([line.text], line.size, line.weight, width));
+  const shared = Math.min(...sizes.filter((_, i) => !lines[i].own));
+  return lines.map((line, i) => ({ ...line, size: line.own ? sizes[i] : shared }));
+}
+
+const printable = (look: Look) => DOTS_WIDE - look.marginLeft - look.marginRight - borderOf(look.border).inset * 2;
+
+/** The lines at the size that keeps each one whole across the paper. */
+export const fitAcross = (lines: Line[], look: Look) => fitLines(lines, printable(look));
+
+/** The lines at the size that fits them all side by side when they run along the paper. */
+export function fitAlong(lines: Line[], look: Look): Line[] {
+  const tall = lines.reduce((sum, line) => sum + line.size * 1.25, 0);
+  const room = Math.min(tall, printable(look));
+  return fitLines(lines.map((line) => ({ ...line, size: Math.max(1, Math.floor((line.size * room) / tall)) })), MAX_ROWS - borderOf(look.border).inset * 2 - 32);
+}
+
 /**
  * Text that runs along the paper instead of across it, for lines too long for 50 mm. Turn the
  * print a quarter turn to read it. The paper's width limits its height, so many lines shrink.
  */
-export function renderAlong(text: string, { size, weight, align }: { size: number; weight: 500 | 700; align: Align }, look: Look): Bitmap {
-  const lines = untab(text).split(/\r?\n/);
+export function renderAlong(typed: Line[], look: Look): Bitmap {
+  const lines = fitAlong(typed, look);
+  if (lines.some((line) => line.size < MIN_TEXT)) throw new LayoutError('This is too much text to print sideways. Use fewer or shorter lines.');
   const { inset } = borderOf(look.border);
   const across = DOTS_WIDE - look.marginLeft - look.marginRight;
-  const longest = MAX_ROWS - inset * 2 - 32;
-  let at = Math.min(size, Math.floor((across - inset * 2) / (lines.length * 1.25)));
-  at = fitSize(lines, Math.max(1, at), weight, longest);
-  if (at < MIN_TEXT) throw new LayoutError('This is too much text to print sideways. Use fewer or shorter lines.');
 
-  const page = (length: number) => {
-    const ctx = createCanvas(length, DOTS_WIDE).getContext('2d', { willReadFrequently: true })!;
-    setFont(ctx, at, weight);
-    return ctx;
-  };
-  const probe = page(8);
-  const textWidth = Math.ceil(Math.max(...lines.map((line) => probe.measureText(line).width)));
+  const probe = createCanvas(8, 8).getContext('2d')!;
+  const textWidth = Math.ceil(Math.max(...lines.map((line) => {
+    setFont(probe, line.size, line.weight);
+    return widthOf(probe, line.text);
+  })));
   // Bitmaps are whole bytes wide.
   const length = Math.ceil((textWidth + inset * 2 + 32) / 8) * 8;
-  const ctx = page(length);
+  const ctx = createCanvas(length, DOTS_WIDE).getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, length, DOTS_WIDE);
   ctx.fillStyle = ctx.strokeStyle = '#000';
   borderOf(look.border).draw(ctx, 0, look.marginRight, length, across);
-  setFont(ctx, at, weight);
-  ctx.textAlign = align;
-  const x = align === 'left' ? inset + 16 : align === 'right' ? length - inset - 16 : length / 2;
-  const step = lineStep(at);
-  const top = look.marginRight + Math.floor((across - lines.length * step) / 2);
-  lines.forEach((line, i) => ctx.fillText(line, x, top + i * step + at));
+  let y = look.marginRight + Math.floor((across - lines.reduce((sum, line) => sum + lineStep(line.size), 0)) / 2);
+  for (const { text, size, weight, align } of lines) {
+    setFont(ctx, size, weight);
+    drawLine(ctx, text, align === 'left' ? inset + 16 : align === 'right' ? length - inset - 16 : length / 2, y + size, align);
+    y += lineStep(size);
+  }
 
   const flat = thresholdPixels(ctx.getImageData(0, 0, length, DOTS_WIDE) as Pixels);
   const turned = new Bitmap(DOTS_WIDE, length);
   for (let y = 0; y < DOTS_WIDE; y++) for (let fx = 0; fx < length; fx++) if (flat.get(fx, y)) turned.set(DOTS_WIDE - 1 - y, fx);
   return turned;
 }
-
-/** The size text will really print at once it is made to fit on one line. */
-export const fittedTextSize = (text: string, size: number, weight: 500 | 700, look: Look) =>
-  Math.max(MIN_TEXT, fitSize(untab(text).split(/\r?\n/), size, weight, DOTS_WIDE - look.marginLeft - look.marginRight - borderOf(look.border).inset * 2));
