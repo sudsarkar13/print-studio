@@ -22,7 +22,7 @@ async fn a_day_at_the_shop() {
     let dir = if cfg!(windows) {
         // Where the app keeps it. PostgreSQL gives up administrator rights before it makes a
         // database, so a folder only administrators may change would not do.
-        PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA")).join("app.printstudio.test")
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("app.printstudio.test")
     } else {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/shop-test")
     };
