@@ -3046,6 +3046,7 @@ dependencies = [
  "base64 0.22.1",
  "gtk",
  "libc",
+ "liboliphaunt-native-bindings",
  "oliphaunt",
  "print-studio-shop-android",
  "reqwest 0.12.28",

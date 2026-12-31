@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use oliphaunt::{AsyncOliphaunt, AsyncOliphauntServer, DatabaseStorage, Oliphaunt};
 use tokio::sync::Mutex;
@@ -16,6 +16,16 @@ fn failure(error: oliphaunt::Error) -> Failure {
         code: db.and_then(|e| e.sqlstate.clone()).unwrap_or_default(),
         message: db.map_or_else(|| error.to_string(), |e| e.message.to_string()),
     }
+}
+
+/// PostgreSQL where the library unpacked it. The library starts a copy of it from another folder, and
+/// on Windows leaves out the files it needs (oliphaunt 0.3.3). Known once a database has been opened.
+fn original_program() -> Option<PathBuf> {
+    let name = format!("postgres{}", std::env::consts::EXE_SUFFIX);
+    liboliphaunt_native_bindings::resources_dir_candidates()
+        .into_iter()
+        .map(|folder| folder.join("native-runtime/liboliphaunt-native/runtime/bin").join(&name))
+        .find(|file| file.is_file())
 }
 
 impl Database for Store {
@@ -58,7 +68,11 @@ impl Store {
         let archive = self.db.backup().await.map_err(say("copying"))?;
         let target = folder.to_path_buf();
         tokio::task::spawn_blocking(move || Oliphaunt::restore(&target, &archive)).await.map_err(|e| e.to_string())?.map_err(say("restoring"))?;
-        let server = AsyncOliphauntServer::builder().storage(DatabaseStorage::Directory(folder.into())).start().await.map_err(say("serving"))?;
+        let mut server = AsyncOliphauntServer::builder().storage(DatabaseStorage::Directory(folder.into()));
+        if cfg!(windows) && let Some(program) = original_program() {
+            server = server.server_executable(program);
+        }
+        let server = server.start().await.map_err(say("serving"))?;
         let address = server.connection_string().to_string();
         *copy = Some(server);
         Ok(address)
