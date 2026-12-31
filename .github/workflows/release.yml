@@ -1,8 +1,12 @@
 # Builds and publishes a version. Start it by pushing a tag such as v1.0.1.
 #
+# A tag with a dash, such as v1.1.0-beta.1, is published as a pre-release. Installed apps are not
+# offered it, because they look at the latest full release. Someone who installed a pre-release is
+# offered the full release when it comes out.
+#
 # Needs these repository secrets:
 #   TAURI_SIGNING_PRIVATE_KEY           contents of print-studio-updater.key
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  empty for that key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  leave it out: that key has no password
 #   ANDROID_KEYSTORE                    print-studio-android.jks as base64
 #   ANDROID_KEYSTORE_PASSWORD           the password in print-studio-android.properties
 name: Release
@@ -21,6 +25,8 @@ env:
 jobs:
   check:
     runs-on: ubuntu-22.04
+    outputs:
+      release: ${{ steps.draft.outputs.id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,8 +34,26 @@ jobs:
       - run: npm ci
       - name: The tag must match the version in the app
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+      - name: The signing keys must be set
+        env:
+          UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: test -n "$UPDATER" && test -n "$KEYSTORE" && test -n "$PASSWORD"
       - run: npm run typecheck
       - run: npm test
+      # Made once here, so the systems building at the same time all add to the same one.
+      - name: Draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--prerelease=false ;; esac
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft $kind --title "Print Studio $GITHUB_REF_NAME" --notes "See the list of changes in the repository."
+          id=$(gh release view "$GITHUB_REF_NAME" --json databaseId --jq .databaseId)
+          test -n "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -39,7 +63,8 @@ jobs:
         include:
           - { os: macos-15, target: aarch64-apple-darwin }
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: windows-2022, target: x86_64-pc-windows-msvc }
+          # Only the setup program: an .msi cannot have a version such as 1.1.0-beta.1.
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, args: --bundles nsis }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -60,12 +85,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          releaseId: ${{ needs.check.outputs.release }}
           tagName: ${{ github.ref_name }}
-          releaseName: Print Studio ${{ github.ref_name }}
           releaseBody: See the list of changes in the repository.
           # Nobody is offered the update until every system has built.
           releaseDraft: true
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} ${{ matrix.args }}
 
   android:
     needs: check
@@ -124,8 +149,17 @@ jobs:
           for system in darwin-aarch64 linux-x86_64 windows-x86_64 android; do
             jq -e --arg s "$system" '.platforms[$s] | (.signature | length > 0) and (.url | startswith("https://"))' latest.json
           done
-      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      - name: Publish
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease ;;
+            *) gh release edit "$GITHUB_REF_NAME" --draft=false --latest ;;
+          esac
       - name: The update must be downloadable without signing in
         run: |
-          curl -fsSL --retry 10 --retry-delay 6 --retry-all-errors "$PRINT_STUDIO_UPDATES" | jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v'
+          case "$GITHUB_REF_NAME" in
+            *-*) list="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/latest.json" ;;
+            *) list="$PRINT_STUDIO_UPDATES" ;;
+          esac
+          curl -fsSL --retry 10 --retry-delay 6 --retry-all-errors "$list" | jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v'
           for url in $(jq -r '.platforms[].url' latest.json | sort -u); do curl -fsSLI -o /dev/null "$url"; done

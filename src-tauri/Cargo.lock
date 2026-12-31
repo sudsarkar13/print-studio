@@ -3040,7 +3040,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "print-studio"
-version = "1.0.0"
+version = "1.0.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "gtk",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "print-studio-shop-android"
-version = "1.0.0"
+version = "1.0.0-alpha.1"
 dependencies = [
  "serde",
  "tauri",
