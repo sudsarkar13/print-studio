@@ -18,6 +18,7 @@ It finds the printer over Bluetooth Low Energy, so there is nothing to pair. The
 |---|---|---|---|
 | Mac with an Apple chip, Windows, Linux | yes | yes | downloads and installs by itself |
 | Android | yes | yes | says when there is a new version and opens the download |
+| Linux older than Ubuntu 24.04, Fedora 39 or Debian 13 | no: the database needs GLIBC 2.38 | | |
 | Mac with an Intel chip | no build: the database has none | | |
 
 ## The shop

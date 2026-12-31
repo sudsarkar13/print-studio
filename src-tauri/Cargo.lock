@@ -2098,9 +2098,9 @@ dependencies = [
 
 [[package]]
 name = "liboliphaunt-native-bindings"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b0e758a0af81e354205e9ba8e668175357c974f3c3ad3421e681ad7e07d1ed8"
+checksum = "c12e8153f904f2a10792e3e91a9b9df857630352dc599a9b53fd5bd0c59f5742"
 dependencies = [
  "fs2",
  "getrandom 0.3.4",
@@ -2114,9 +2114,9 @@ dependencies = [
 
 [[package]]
 name = "liboliphaunt-native-linux-arm64-gnu"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "361a5ae2dbc88b1fc41bb453318a4ffe234bdab1e949f0fe9774bac92cc93463"
+checksum = "8b275f3c0b0742a217d5e2b810c0a5a0c85887deb8cd8083fca27fbd13fb4dba"
 dependencies = [
  "liboliphaunt-native-linux-arm64-gnu-part-001",
  "liboliphaunt-native-linux-arm64-gnu-part-002",
@@ -2125,27 +2125,27 @@ dependencies = [
 
 [[package]]
 name = "liboliphaunt-native-linux-arm64-gnu-part-001"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d63eaee7f7a5d0bc8aa69ca8bbd0c271de8d222a90beb6c4486ae20ca1a4c77"
+checksum = "c8fb6a5fb109c6d811e5c131aea688ab09c893bca9d584bd3d9d921d27fa3922"
 
 [[package]]
 name = "liboliphaunt-native-linux-arm64-gnu-part-002"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7d836abcef6936f150b797db616a8dd0a09cb9896feeb3354d5bf906dff8c81"
+checksum = "4e34d688002e3ced067ba0c42b1c74db16cf296c0f16aab502c1d3907452e8a3"
 
 [[package]]
 name = "liboliphaunt-native-linux-arm64-gnu-part-003"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9de44447a45dbf350648e408723fea1fd645822eaa48ac2a46e14b86f9fb2397"
+checksum = "466d5f0c896c784052b26285c1d29447cc23d8b572d228b77241ef6ed8b3075d"
 
 [[package]]
 name = "liboliphaunt-native-linux-x64-gnu"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a7c2c09940e87552b9a483570e5b16d0e6ce702161b3c9ef63668fc24501801"
+checksum = "3b90d90ee7985325ae4da279ef45ce36fe8bb0e730798dd1e81340ede5df6628"
 dependencies = [
  "liboliphaunt-native-linux-x64-gnu-part-001",
  "liboliphaunt-native-linux-x64-gnu-part-002",
@@ -2154,27 +2154,27 @@ dependencies = [
 
 [[package]]
 name = "liboliphaunt-native-linux-x64-gnu-part-001"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ca82664bbf83523f8673652351e6ae44547df8f19ade7afe9f9d2413f6d42c7"
+checksum = "582f538baffca0ddbf727c2ffd144fc18c3e24c9b23e21cc085e6526ef2ce581"
 
 [[package]]
 name = "liboliphaunt-native-linux-x64-gnu-part-002"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6c5e1b3f3ec9bafcccb9ffc8837b819df573d9f35cbaad4d84f93b2c8bb0cbc"
+checksum = "aa2dc1c3a0735bfb72d0e8625889f1dc6d5fc567f3221b518c173ed8bbfe8c0c"
 
 [[package]]
 name = "liboliphaunt-native-linux-x64-gnu-part-003"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acc036be00ee895312635a689f084a6de692fc5e1b23bc00127f5dd775b5cdd1"
+checksum = "dddba7a05e1b2cc4758d1f648826c5516035d2d532ec7eb0b9cc3a547137261b"
 
 [[package]]
 name = "liboliphaunt-native-macos-arm64"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "839f8e89997162f69776c459ea635604064aefbaac17888a409b037fc7afc0a9"
+checksum = "56a2e9576bfb368cd424ae97e0b0a45396af7a9b973c9e2c760485be6719f868"
 dependencies = [
  "liboliphaunt-native-macos-arm64-part-001",
  "liboliphaunt-native-macos-arm64-part-002",
@@ -2183,27 +2183,27 @@ dependencies = [
 
 [[package]]
 name = "liboliphaunt-native-macos-arm64-part-001"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38600004aca0b01f6c1236b7933b48a9077d14f4773520ae3b29ab8e0d3c333f"
+checksum = "5d883147a03dc8e63b5dfb8a2e05fc3105b2552e1d3ad104b650be23b2c6ed36"
 
 [[package]]
 name = "liboliphaunt-native-macos-arm64-part-002"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "741985b9a87d5b522ded00d381b394217600d0068e6c5ac11224e0f46fb0ef52"
+checksum = "c8aa775e16ef8a7967892f72256b64f271bc8f3fdf89a997e159279647fab4bf"
 
 [[package]]
 name = "liboliphaunt-native-macos-arm64-part-003"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49ca042fde617a17b49ec813e98314add7dd13a84e6bcae6dd89fc0a1d47e81a"
+checksum = "f244af6db488858ff4c65aefe3f43b0283a87c12878c755c59377d581e7b11bd"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ec4b8d474c573c7c7d31c4f32d5fcebb463b9cbfb85594f223c2dafc971bfa2"
+checksum = "5912bcf8818427a0f233b9715e976fae24d3f9ea5464e2639d339489b00df3c6"
 dependencies = [
  "liboliphaunt-native-windows-x64-msvc-part-001",
  "liboliphaunt-native-windows-x64-msvc-part-002",
@@ -2218,57 +2218,57 @@ dependencies = [
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-001"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "837c7b766bd87a90107a61cc8f858883d58037a5a9bc410bac38f6ed0356aa9a"
+checksum = "ed5b73d24659bfd590151879d53d1f4ba4d99ef1f5eefc109466f66f25a23818"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-002"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b303124aebd76a582dd671b96ee464a932c23b5da7c883143a4189a1349ebf1e"
+checksum = "daed3fe66bad33d8d5ca741630372355c7800e564413611367ff58dfd06a4ebe"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-003"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37504ef3cbc6418ee270704e412ced9b41dc4213e56fefaf6f3f7cd485c6a4b8"
+checksum = "53db11d2688c31a80ecb265d382910c71c5fc8e7161b1cebab81fc5cd29d26c3"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-004"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8df97608a8dcd90e58ddc18b96ae5bc535010c91f6882dedcf8839b32064bb19"
+checksum = "116d5f6d66a5458d33a3372eca61f35567e68658aa5278523775b8e291d36679"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-005"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fa5b98de5e495e4b33bc726f7b3f943fd46c952d99d88c5c7eecdb7dc847388"
+checksum = "fb91013866955741e5bdcc419cd34ce1dcc58d1ad9bcc181c86350a0dc432860"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-006"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5d38b84b2066661d3e5aceafd6c235bc686e1dba970d529a3e94ca52bf9c54b"
+checksum = "bffde6224022eb068764e1c2dc2bbf0904d61c90e75f02a0c2298e7337377ff3"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-007"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee3f10e55ca1b32fc3131abafa5ee51f68c582526c9719fada95020ca7e0b15c"
+checksum = "224c1809ffb2b7e013473ea2d6154ae7399acd7ff79f73b6d5cf365f11646710"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-008"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8d5e4d399a7ac9af36d04d49955ef189a182390cb826e90f1b7f892f0316d1f"
+checksum = "1a3c493df3eb6dcc31caecbd630f0d46e9e4766f295e79b4f2c5ac732c2c106f"
 
 [[package]]
 name = "liboliphaunt-native-windows-x64-msvc-part-009"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "179073da938834110fcf82a7a09a1ca0446f69e9b54c12c05dc46f577c45ca4c"
+checksum = "9f539e8853467fe01cdc8a7db58407f9607886f174063d4bd78bf3bfdaccfcf8"
 
 [[package]]
 name = "libredox"
@@ -2719,11 +2719,12 @@ dependencies = [
 
 [[package]]
 name = "oliphaunt"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f66cc378f5512a12e58b927b0ac013510c08d8d3f803d76ecce96fa07606faa5"
+checksum = "630a87de6589135c8311e01bb4fb5ebe5b2c3aef2bfbc7e98be842a8943d9cc4"
 dependencies = [
  "getrandom 0.3.4",
+ "libc",
  "liboliphaunt-native-bindings",
  "liboliphaunt-native-linux-arm64-gnu",
  "liboliphaunt-native-linux-x64-gnu",
@@ -2740,9 +2741,9 @@ dependencies = [
 
 [[package]]
 name = "oliphaunt-broker"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76788356082fcb1e935fc13c16d8f3fff3d240867291229d0714a982ee2a53a9"
+checksum = "5f72a3d7aaa7b48cb678306d4cb8a1db1933ff1aca669f874a349db0b65eb48b"
 dependencies = [
  "getrandom 0.3.4",
  "liboliphaunt-native-bindings",
@@ -2751,33 +2752,33 @@ dependencies = [
 
 [[package]]
 name = "oliphaunt-broker-linux-arm64-gnu"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06c00cd2397ecdb8c386d635795c57b596b86c4599836749d7d29b60b96d33c2"
+checksum = "8865216591b060dec0580d753b486769f745bf568779dd224eee9aa2b29c668b"
 
 [[package]]
 name = "oliphaunt-broker-linux-x64-gnu"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72f29d435fc06ebd24044a3ff3c4fb5247849a2957bb2e075c536f7fa0928cf8"
+checksum = "7fde31b36b6cae8388468556da26ddb17dd68533911d069ff60ac4938e2577dd"
 
 [[package]]
 name = "oliphaunt-broker-macos-arm64"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c233022e9fd0957cebd01b07da67502bd90d589cc8849d243ef88ad54ea78364"
+checksum = "f45b5b4086455e24b1a1957df952a0d4a45f774e5437dc72d0b1d00e62f438be"
 
 [[package]]
 name = "oliphaunt-broker-windows-x64-msvc"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "136d2fb6262d793d3cac04daf04a3f8354d91de50719bb6045f649234cfbbee0"
+checksum = "f74e3d10cf15a36735f3284e580b8732ce7ebc41feb4313e6752666cf826a205"
 
 [[package]]
 name = "oliphaunt-build"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a2a676749df3756473b4fd0deea7ef194a5d78bbcfb6fb46f5ae1da8f058f82"
+checksum = "c99f0778fb5dc2c5ec29461405e0f4759078c56cc0b5033d1188431d39868dbe"
 dependencies = [
  "serde",
  "sha2 0.10.9",

@@ -62,7 +62,8 @@ jobs:
       matrix:
         include:
           - { os: macos-15, target: aarch64-apple-darwin }
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          # The shop database needs GLIBC 2.38, which Ubuntu 22.04 does not have.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
           # Only the setup program: an .msi cannot have a version such as 1.1.0-beta.1.
           - { os: windows-2022, target: x86_64-pc-windows-msvc, args: --bundles nsis }
     runs-on: ${{ matrix.os }}
