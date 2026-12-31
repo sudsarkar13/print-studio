@@ -19,7 +19,13 @@ async fn stock(shop: &Shop, name: &str) -> Value {
 #[tokio::test]
 async fn a_day_at_the_shop() {
     // Left in place afterwards: PostgreSQL still writes to it while the program ends.
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/shop-test");
+    let dir = if cfg!(windows) {
+        // Where the app keeps it. PostgreSQL gives up administrator rights before it makes a
+        // database, so a folder only administrators may change would not do.
+        PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA")).join("app.printstudio.test")
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/shop-test")
+    };
     let _ = std::fs::remove_dir_all(&dir);
     let shop = Shop::new(dir);
 
