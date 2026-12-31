@@ -1,6 +1,6 @@
 # Print Studio
 
-Print receipts, labels, QR codes, pictures, line art and text on an SC03h "iPrint" thermal printer from a computer.
+Print receipts, labels, QR codes, pictures, line art and text on an SC03h "iPrint" thermal printer from a computer or an Android phone.
 
 ## The app
 
@@ -32,7 +32,9 @@ A backup is written each day something is sold, and before a restore or an updat
 
 The app looks for a new version when it opens and every six hours, downloads it, checks its signature, and installs it when the person presses the button or closes the app. It never does so during a print.
 
-To publish one, raise `version` in `src-tauri/tauri.conf.json` and push a tag such as `v1.0.1`. `.github/workflows/release.yml` builds every system and publishes only when all of them have worked.
+To publish one, run `node scripts/set-version.mjs 1.0.1`, commit, and push a tag such as `v1.0.1`. `.github/workflows/release.yml` builds every system and publishes only when all of them have worked.
+
+A version with a dash, such as `1.1.0-beta.1`, is published as a pre-release. Installed apps are not offered pre-releases, and a pre-release is not offered the next one: install those by hand. It is offered the full release when that comes out.
 
 Two signing keys are in `~/.tauri`: `print-studio-updater.key` for computers, and `print-studio-android.jks` with its password in `print-studio-android.properties` for Android. **Keep copies of all three files somewhere safe.** Installed apps accept updates signed with these keys only. If they are lost, everyone has to remove the app and install it again.
 

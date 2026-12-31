@@ -89,6 +89,13 @@ describe('printing', () => {
     expect(moves.lastIndexOf(0xa0)).toBe(1);
   });
 
+  it('sends no pull-back command when it is turned off', async () => {
+    const { device, printer } = await connected();
+    expect(await printer.print({ ...job(), backMm: 0 })).toBe(true);
+    expect(device.rows).toHaveLength(60);
+    expect(device.ops).not.toContain(0xa0);
+  });
+
   it('waits while the printer reports a full buffer, and loses nothing', async () => {
     const { device, printer } = await connected();
     device.pauseAtRow = 9;

@@ -1,6 +1,7 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type KeyboardEvent } from 'react';
 import { keepStyles, printedLines, type LineStyle, type TextDocument } from '../print/documents';
 import { MAX_TEXT, MIN_TEXT, PRINT_FONT, TAB, type Align, type Look } from '../print/sheet';
+import { onAndroid } from '../core/native';
 import { Field } from './fields';
 
 /** How much one press of Larger or Smaller changes a line. */
@@ -13,6 +14,8 @@ const ICONS = {
   left: 'M28,64A12,12,0,0,1,40,52H216a12,12,0,0,1,0,24H40A12,12,0,0,1,28,64Zm12,52H168a12,12,0,0,0,0-24H40a12,12,0,0,0,0,24Zm176,16H40a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Zm-48,40H40a12,12,0,0,0,0,24H168a12,12,0,0,0,0-24Z',
   center: 'M28,64A12,12,0,0,1,40,52H216a12,12,0,0,1,0,24H40A12,12,0,0,1,28,64ZM64,92a12,12,0,0,0,0,24H192a12,12,0,0,0,0-24Zm152,40H40a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Zm-24,40H64a12,12,0,0,0,0,24H192a12,12,0,0,0,0-24Z',
   right: 'M28,64A12,12,0,0,1,40,52H216a12,12,0,0,1,0,24H40A12,12,0,0,1,28,64ZM216,92H88a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Zm0,40H40a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Zm0,40H88a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Z',
+  tab: 'M184.49,119.51a12,12,0,0,1,0,17l-72,72a12,12,0,0,1-17-17L147,140H32a12,12,0,0,1,0-24H147L95.51,64.49a12,12,0,0,1,17-17ZM216,28a12,12,0,0,0-12,12V216a12,12,0,0,0,24,0V40A12,12,0,0,0,216,28Z',
+  undo: 'M228,128a100,100,0,0,1-98.66,100H128a99.39,99.39,0,0,1-68.62-27.29,12,12,0,0,1,16.48-17.45,76,76,0,1,0-1.57-109c-.13.13-.25.25-.39.37L54.89,92H72a12,12,0,0,1,0,24H24a12,12,0,0,1-12-12V56a12,12,0,0,1,24,0V76.72L57.48,57.06A100,100,0,0,1,228,128Z',
   clear: 'M216,204H141l86.84-86.84a28,28,0,0,0,0-39.6L186.43,36.19a28,28,0,0,0-39.6,0L28.19,154.82a28,28,0,0,0,0,39.6l30.06,30.07A12,12,0,0,0,66.74,228H216a12,12,0,0,0,0-24ZM163.8,53.16a4,4,0,0,1,5.66,0l41.38,41.38a4,4,0,0,1,0,5.65L160,151l-47-47ZM71.71,204,45.16,177.45a4,4,0,0,1,0-5.65L96,121l47,47-36,36Z',
 };
 const ALIGNMENTS = [['left', 'Align left'], ['center', 'Centre'], ['right', 'Align right']] as const satisfies readonly (readonly [Align, string])[];
@@ -46,6 +49,11 @@ export function TextEditor({ doc, look, size: shared, onChange }: {
 }) {
   const [[from, to], setSelection] = useState([0, 0]);
   const leaving = useRef(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const inBox = (work: (box: HTMLTextAreaElement) => void) => () => {
+    if (document.activeElement !== box.current) box.current!.focus();
+    work(box.current!);
+  };
   /** The styles each earlier text had, for when Ctrl+Z brings it back. */
   const earlier = useRef(new Map<string, LineStyle[]>());
 
@@ -106,7 +114,7 @@ export function TextEditor({ doc, look, size: shared, onChange }: {
   }
 
   return (
-    <Field label="What to print" hint="Tab adds space and lines up columns. To leave the box with the keyboard, press Esc, then Tab.">
+    <Field label="What to print" hint={onAndroid ? undefined : 'Tab adds space and lines up columns. To leave the box with the keyboard, press Esc, then Tab.'}>
       {(id) => (
         <>
           {/* Pressing a tool must not take the cursor out of the text. */}
@@ -124,9 +132,15 @@ export function TextEditor({ doc, look, size: shared, onChange }: {
             <div className="segments">
               <Tool icon="clear" name="Remove size, bold and alignment" onClick={() => restyle({ lines: change(() => ({})) })} />
             </div>
+            {onAndroid && (
+              <div className="segments">
+                <Tool icon="tab" name="Add a tab, to line up columns" onClick={inBox(insertTab)} />
+                <Tool icon="undo" name="Undo typing" onClick={inBox(() => document.execCommand('undo'))} />
+              </div>
+            )}
           </div>
           <textarea
-            id={id} rows={9} value={doc.text} onChange={edit} onKeyDown={onKeyDown} onBlur={() => { leaving.current = false; }}
+            ref={box} id={id} rows={9} value={doc.text} onChange={edit} onKeyDown={onKeyDown} onBlur={() => { leaving.current = false; }}
             // The print font and its tab stops, so columns of ordinary lines look the same here as on paper.
             style={{ fontFamily: `"${PRINT_FONT}", sans-serif`, fontSize: '1.125rem', fontWeight: doc.bold ? 700 : 500, tabSize: `${TAB / shared}em` }}
             onSelect={(e) => setSelection([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}

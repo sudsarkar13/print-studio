@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri_plugin_blec::models::{ScanFilter, WriteType};
 use tauri_plugin_blec::{OnDisconnectHandler, get_handler};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 use uuid::{Uuid, uuid};
 
 use crate::printer::{Connector, Link};
@@ -41,12 +42,15 @@ impl Ble {
         let (tx, mut rx) = mpsc::channel(8);
         handler.discover(Some(tx), 12_000, ScanFilter::None, false).await.map_err(|e| log("scanning", &e, OFF))?;
         let mut found = BTreeMap::new();
-        let mut wait = Duration::from_secs(13);
-        while let Ok(Some(devices)) = tokio::time::timeout(wait, rx.recv()).await {
+        // The whole list comes again every 0.2 s, so this is a point in time and not a pause between lists.
+        let mut until = Instant::now() + Duration::from_secs(13);
+        while let Ok(Some(devices)) = tokio::time::timeout_at(until, rx.recv()).await {
             for d in devices {
                 if d.name.starts_with("SC03") || d.services.iter().any(|s| SERVICES.contains(s)) {
+                    if found.is_empty() {
+                        until = Instant::now() + Duration::from_millis(1500);
+                    }
                     found.insert(d.address, if d.name.is_empty() { "Thermal printer".into() } else { d.name });
-                    wait = Duration::from_millis(1500);
                 }
             }
         }
@@ -60,6 +64,14 @@ pub fn log(what: &str, error: &dyn std::fmt::Display, say: &str) -> String {
     say.into()
 }
 
+/// How long to leave a new link alone before listening, one entry for each try. The printer and the
+/// phone each ask the other for its message size. Android reports the first answer as if both were
+/// in, and drops without a word anything asked before the second, which took 0.1 s when measured.
+#[cfg(target_os = "android")]
+const SETTLE: &[Duration] = &[Duration::from_millis(600), Duration::from_secs(2)];
+#[cfg(not(target_os = "android"))]
+const SETTLE: &[Duration] = &[Duration::ZERO];
+
 pub struct BleLink {
     id: String,
     service: Uuid,
@@ -71,6 +83,19 @@ impl Connector for Ble {
     type Link = BleLink;
 
     async fn open(&self, id: &str) -> Result<(BleLink, mpsc::UnboundedReceiver<Vec<u8>>), String> {
+        let mut result = Err(FAR.into());
+        for settle in SETTLE {
+            result = self.open_once(id, *settle).await;
+            if result.is_ok() {
+                break;
+            }
+        }
+        result
+    }
+}
+
+impl Ble {
+    async fn open_once(&self, id: &str, settle: Duration) -> Result<(BleLink, mpsc::UnboundedReceiver<Vec<u8>>), String> {
         let handler = get_handler().map_err(|e| log("starting Bluetooth", &e, OFF))?;
         let (tx, rx) = mpsc::unbounded_channel();
         // Dropping the only sender is what tells the job that the link is gone.
@@ -87,6 +112,7 @@ impl Connector for Ble {
                 .find(|s| s.characteristics.iter().any(|c| c.uuid == TO_PRINTER) && s.characteristics.iter().any(|c| c.uuid == FROM_PRINTER))
                 .ok_or("This device is not an iPrint printer.")?
                 .uuid;
+            tokio::time::sleep(settle).await;
             handler
                 .subscribe_to(id, FROM_PRINTER, Some(service), move |bytes: Vec<u8>| {
                     if let Some(tx) = tx.lock().unwrap().as_ref() {

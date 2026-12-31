@@ -14,7 +14,7 @@ import { CURRENCIES, type Currency } from '../print/money';
 import { stripsToRead, type PlateMode } from '../print/plates';
 import { LayoutError, MAX_TEXT, MIN_TEXT, PAPER_MM, type Look } from '../print/sheet';
 import { TextEditor } from './editor';
-import { Choice, ExactSlider, Slider, TextArea, TextField, useStored } from './fields';
+import { Choice, ExactSlider, ItemRow, Slider, Switch, TextArea, TextField, useStored } from './fields';
 import { BorderPicker, DrawingPicker, GraphicPicker, PictureDrop, drawingOf, useLook, usePictureFile, usePlate } from './look';
 
 export interface Settings {
@@ -22,14 +22,21 @@ export interface Settings {
   marginLeft: number;
   marginRight: number;
   feedMm: number;
+  /** Off sends the printer no pull-back command at all. */
+  pullBack: boolean;
   backMm: number;
   heatText: number;
   heatPicture: number;
 }
-export const DEFAULT_SETTINGS: Settings = { marginLeft: 20, marginRight: 20, feedMm: 12, backMm: 7, heatText: DEFAULT_HEAT, heatPicture: DEFAULT_HEAT };
+export const DEFAULT_SETTINGS: Settings = { marginLeft: 20, marginRight: 20, feedMm: 12, pullBack: true, backMm: 7, heatText: DEFAULT_HEAT, heatPicture: DEFAULT_HEAT };
 
-export interface Page {
+/** Part of a page. A computer shows them all in one column, a phone one at a time. */
+export interface Section {
+  name: string;
   form: ReactNode;
+}
+export interface Page {
+  sections: Section[];
   /** Draws the page fresh each time, so what prints is always current. */
   render: () => Bitmap;
   /** Gives the whole window to the form, without the paper. */
@@ -51,11 +58,12 @@ export interface Page {
 const currencyOptions = (Object.keys(CURRENCIES) as Currency[]).map((c) => [c, `${CURRENCIES[c].symbol} ${c}`] as const);
 const newItem = (name = '', quantity = '1', price = ''): ReceiptItem => ({ id: crypto.randomUUID(), name, quantity, price });
 
-const SAMPLE_RECEIPT: Receipt = {
-  store: 'My Store', address: '12 Market Road', phone: '', taxId: '', number: '0001', date: '', customer: '',
-  items: [newItem('Masala chai', '2', '20'), newItem('Notebook, ruled, 200 pages', '1', '85'), newItem('Basmati rice, per kg', '1.5', '120')],
+// Every page starts empty: made-up shops and prices could end up on a real customer's receipt.
+const EMPTY_RECEIPT: Receipt = {
+  store: '', address: '', phone: '', taxId: '', number: '0001', date: '', customer: '',
+  items: [newItem()],
   currency: 'INR', discount: '', taxName: 'Tax', taxRate: '', taxIncluded: false, payment: 'Cash',
-  footer: 'Thank you, visit again', qr: 'none', link: '', upiId: '',
+  footer: '', qr: 'none', link: '', upiId: '',
 };
 
 const nextNumber = (n: string) =>
@@ -63,7 +71,7 @@ const nextNumber = (n: string) =>
 
 export function useReceiptPage(settings: Settings): Page & { receipt: Receipt; look: Look; lookKey: string } {
   const look = useLook('receipt', settings);
-  const [r, set] = useStored('receipt', SAMPLE_RECEIPT);
+  const [r, set] = useStored('receipt', EMPTY_RECEIPT);
   const setItem = (id: string, change: Partial<ReceiptItem>) =>
     set({ items: r.items.map((item) => (item.id === id ? { ...item, ...change } : item)) });
 
@@ -72,10 +80,13 @@ export function useReceiptPage(settings: Settings): Page & { receipt: Receipt; l
     look: look.value,
     lookKey: String(look.key),
     heatKind: 'text',
-    render: () => renderReceipt(r, look.value),
+    render: () => {
+      if (!r.items.some((item) => item.name.trim() || item.price.trim())) throw new LayoutError('Add an item to see the receipt.');
+      return renderReceipt(r, look.value);
+    },
     key: `${JSON.stringify(r)}${look.key}`,
-    form: (
-      <>
+    sections: [
+      { name: 'Items', form: (
         <section>
           <div className="section-head">
             <h2>Items</h2>
@@ -86,16 +97,13 @@ export function useReceiptPage(settings: Settings): Page & { receipt: Receipt; l
           <div className="items" role="group" aria-label="Receipt items">
             <div className="item item-head" aria-hidden="true"><span>Item</span><span>Quantity</span><span>Price each</span><span /></div>
             {r.items.map((item, i) => (
-              <div className="item" key={item.id}>
-                <input type="text" aria-label={`Item ${i + 1} name`} value={item.name} onChange={(e) => setItem(item.id, { name: e.target.value })} />
-                <input type="text" inputMode="decimal" aria-label={`Item ${i + 1} quantity`} value={item.quantity} onChange={(e) => setItem(item.id, { quantity: e.target.value })} />
-                <input type="text" inputMode="decimal" aria-label={`Item ${i + 1} price each`} value={item.price} onChange={(e) => setItem(item.id, { price: e.target.value })} />
-                <button type="button" className="remove" aria-label={`Remove ${item.name || `item ${i + 1}`}`} onClick={() => set({ items: r.items.filter((x) => x.id !== item.id) })}>×</button>
-              </div>
+              <ItemRow key={item.id} item={item} n={i + 1} onChange={(change) => setItem(item.id, change)} onRemove={() => set({ items: r.items.filter((x) => x.id !== item.id) })} />
             ))}
           </div>
           <button type="button" className="secondary" onClick={() => set({ items: [...r.items, newItem()] })}>Add item</button>
         </section>
+      ) },
+      { name: 'Payment', form: (
         <section>
           <h2>Payment</h2>
           <div className="grid">
@@ -107,6 +115,8 @@ export function useReceiptPage(settings: Settings): Page & { receipt: Receipt; l
           <Choice label="Prices" value={r.taxIncluded ? 'in' : 'out'} options={[['out', 'Tax is added on top'], ['in', 'Tax is already included']]} onChange={(v) => set({ taxIncluded: v === 'in' })} />
           <Choice label="Currency" value={r.currency} options={currencyOptions} onChange={(currency) => set({ currency })} />
         </section>
+      ) },
+      { name: 'Details', form: (
         <section>
           <h2>Receipt details</h2>
           <div className="grid">
@@ -118,6 +128,8 @@ export function useReceiptPage(settings: Settings): Page & { receipt: Receipt; l
           {r.qr === 'link' && <TextField label="Link" value={r.link} onChange={(link) => set({ link })} placeholder="https://" />}
           {r.qr === 'upi' && <TextField label="UPI ID" value={r.upiId} onChange={(upiId) => set({ upiId })} placeholder="shop@bank" hint="The code asks for the exact total. Scan one yourself before using it with customers." />}
         </section>
+      ) },
+      { name: 'Store', form: (
         <section>
           <h2>Your store</h2>
           <div className="grid">
@@ -128,24 +140,27 @@ export function useReceiptPage(settings: Settings): Page & { receipt: Receipt; l
           <TextArea label="Address" value={r.address} onChange={(address) => set({ address })} />
           <TextArea label="Message at the bottom" value={r.footer} onChange={(footer) => set({ footer })} />
         </section>
-        {look.textForm}
-        {look.form}
-      </>
-    ),
+      ) },
+      look.textSection,
+      ...look.sections,
+    ],
   };
 }
 
 export function useLabelPage(settings: Settings): Page {
   const look = useLook('label', settings);
   const [l, set] = useStored<Label>('label', {
-    name: 'Basmati rice 1 kg', price: '120', currency: 'INR', note: 'Packed 21 Dec 2026', code: 'RICE-1KG', codeType: 'barcode', height: 0,
+    name: '', price: '', currency: 'INR', note: '', code: '', codeType: 'barcode', height: 0,
   });
   return {
     heatKind: 'text',
-    render: () => renderLabel(l, look.value),
+    render: () => {
+      if (!l.name.trim() && !l.price.trim() && !l.code.trim() && !l.note.trim()) throw new LayoutError('Enter a product to see its label.');
+      return renderLabel(l, look.value);
+    },
     key: `${JSON.stringify(l)}${look.key}`,
-    form: (
-      <>
+    sections: [
+      { name: 'Product', form: (
         <section>
           <h2>Product</h2>
           <TextField label="Name" value={l.name} onChange={(name) => set({ name })} />
@@ -155,6 +170,8 @@ export function useLabelPage(settings: Settings): Page {
           </div>
           <Choice label="Currency" value={l.currency} options={currencyOptions} onChange={(currency) => set({ currency })} />
         </section>
+      ) },
+      { name: 'Code', form: (
         <section>
           <h2>Code</h2>
           <Choice label="Type" value={l.codeType} options={[['barcode', 'Barcode'], ['qr', 'QR code'], ['none', 'None']]} onChange={(codeType) => set({ codeType })} />
@@ -162,29 +179,31 @@ export function useLabelPage(settings: Settings): Page {
             <TextField label="Product code" value={l.code} onChange={(code) => set({ code })} hint={l.codeType === 'barcode' ? 'A 13-digit number prints as a retail EAN barcode. Anything else prints as Code 128.' : undefined} />
           )}
         </section>
+      ) },
+      { name: 'Size', form: (
         <section>
           <h2>Label size</h2>
           <Choice label="Width and height" value={l.height} options={[[0, 'Fit to content'], [30, `${PAPER_MM} × 30 mm`], [40, `${PAPER_MM} × 40 mm`], [50, `${PAPER_MM} × 50 mm`]]} onChange={(height) => set({ height })} />
-          <p className="hint">For pre-cut stickers, pick their height and set the extra paper in Printer setup to match the gap between them.</p>
+          <p className="hint">For pre-cut stickers, pick their height and set the extra paper {onAndroid ? 'under Printer, Paper' : 'in Printer setup'} to match the gap between them.</p>
         </section>
-        {look.textForm}
-        {look.form}
-      </>
-    ),
+      ) },
+      look.textSection,
+      ...look.sections,
+    ],
   };
 }
 
 export function useQrPage(settings: Settings): Page {
   const look = useLook('qr', settings);
   const [q, set] = useStored<QrDocument>('qr', {
-    kind: 'text', text: 'https://example.com', upiId: '', upiName: '', upiAmount: '', wifiName: '', wifiPassword: '', title: 'Scan me', caption: '', size: 'medium',
+    kind: 'text', text: '', upiId: '', upiName: '', upiAmount: '', wifiName: '', wifiPassword: '', title: '', caption: '', size: 'medium',
   });
   return {
     heatKind: 'text',
     render: () => renderQr(q, look.value),
     key: `${JSON.stringify(q)}${look.key}`,
-    form: (
-      <>
+    sections: [
+      { name: 'What it opens', form: (
         <section>
           <h2>What it opens</h2>
           <Choice label="Type" value={q.kind} options={[['text', 'Link or text'], ['upi', 'UPI payment'], ['wifi', 'Wi-Fi']]} onChange={(kind) => set({ kind })} />
@@ -203,6 +222,8 @@ export function useQrPage(settings: Settings): Page {
             </div>
           )}
         </section>
+      ) },
+      { name: 'Around the code', form: (
         <section>
           <h2>Around the code</h2>
           <div className="grid">
@@ -211,10 +232,10 @@ export function useQrPage(settings: Settings): Page {
           </div>
           <Choice label="Size" value={q.size} options={[['small', 'Small'], ['medium', 'Medium'], ['large', 'Full width']]} onChange={(size) => set({ size })} />
         </section>
-        {look.textForm}
-        {look.form}
-      </>
-    ),
+      ) },
+      look.textSection,
+      ...look.sections,
+    ],
   };
 }
 
@@ -240,28 +261,30 @@ export function usePicturePage(settings: Settings): Page {
       turned, p, { marginLeft: settings.marginLeft, marginRight: settings.marginRight, border: border.border, art: null, textScale: 1, oneLine: false },
     ),
     key: `${JSON.stringify(p)}${turned}${file.version}${border.border}`,
-    form: (
-      <>
+    sections: [
+      { name: 'What to print', form: (
         <section>
           <h2>What to print</h2>
           <Choice label="Type" value={p.type} options={[['picture', 'My picture'], ['graphic', 'Built-in graphic']]} onChange={(type) => set({ type })} />
           {p.type === 'picture' ? <PictureDrop file={file} /> : <GraphicPicker value={p.graphic} onChange={(graphic) => set({ graphic })} />}
         </section>
-        {p.type === 'picture' && (
-          <section>
-            <h2>How it prints</h2>
-            <Choice label="Style" value={p.style} options={[['smooth', 'Smooth photo'], ['punchy', 'High-contrast photo'], ['lineart', 'Logo or drawing']]} onChange={(style) => set({ style })} />
-            <Slider label="Brightness" min={-100} max={100} value={p.brightness} onChange={(brightness) => set({ brightness })} />
-            <Slider label="Contrast" min={-100} max={100} value={p.contrast} onChange={(contrast) => set({ contrast })} />
-            <Choice label="Direction" value={turned ? 'turned' : 'upright'} options={[['upright', 'Upright'], ['turned', 'Sideways, larger']]} onChange={(v) => setTurned(v === 'turned')} />
-          </section>
-        )}
+      ) },
+      ...(p.type === 'picture' ? [{ name: 'Style', form: (
+        <section>
+          <h2>How it prints</h2>
+          <Choice label="Style" value={p.style} options={[['smooth', 'Smooth photo'], ['punchy', 'High-contrast photo'], ['lineart', 'Logo or drawing']]} onChange={(style) => set({ style })} />
+          <Slider label="Brightness" min={-100} max={100} value={p.brightness} onChange={(brightness) => set({ brightness })} />
+          <Slider label="Contrast" min={-100} max={100} value={p.contrast} onChange={(contrast) => set({ contrast })} />
+          <Choice label="Direction" value={turned ? 'turned' : 'upright'} options={[['upright', 'Upright'], ['turned', 'Sideways, larger']]} onChange={(v) => setTurned(v === 'turned')} />
+        </section>
+      ) }] : []),
+      { name: 'Border', form: (
         <section>
           <h2>Border</h2>
           <BorderPicker value={border.border} onChange={(id) => setBorder({ border: id })} />
         </section>
-      </>
-    ),
+      ) },
+    ],
   };
 }
 
@@ -366,8 +389,8 @@ export function useLineArtPage(settings: Settings): Page {
       marginLeft: settings.marginLeft, marginRight: settings.marginRight, border: d.border, art: null, textScale: 1, oneLine: false,
     }),
     key: `${JSON.stringify(d)}${file.version}${!!source}${plate.missing}`,
-    form: (
-      <>
+    sections: [
+      { name: 'What to print', form: (
         <section>
           <h2>What to print</h2>
           <Choice label="From" value={d.from} options={[['library', 'Drawing library'], ['mine', 'My own picture']]} onChange={(from) => set({ from })} />
@@ -382,6 +405,8 @@ export function useLineArtPage(settings: Settings): Page {
           {drawing?.plate && <p className="hint">Plate {drawing.plate.n} of Gray’s Anatomy, 1918, in the public domain. A few names have changed since then.</p>}
           {drawing?.diagram && <p className="hint">A simplified teaching drawing. Check it against your textbook before an exam.</p>}
         </section>
+      ) },
+      { name: 'Look', form: (
         <section>
           <h2>How it looks</h2>
           {drawing?.diagram && <Choice label="Labels" value={d.labels} options={[['names', 'Names'], ['blank', 'Blanks to fill in'], ['none', 'No labels']]} onChange={(labels) => set({ labels })} />}
@@ -398,6 +423,8 @@ export function useLineArtPage(settings: Settings): Page {
           )}
           {drawing && <Choice label="Title" value={d.title ? 'on' : 'off'} options={[['on', 'Show'], ['off', 'Hide']]} onChange={(v) => set({ title: v === 'on' })} />}
         </section>
+      ) },
+      { name: 'Size', form: (
         <section>
           <h2>Size</h2>
           <Choice label="Width" value={d.strips} options={[[1, '1 strip, 50 mm'], [2, '2 strips, large'], [3, '3 strips, poster']]} onChange={(strips) => set({ strips })} />
@@ -410,19 +437,21 @@ export function useLineArtPage(settings: Settings): Page {
           <p className="hint">{d.strips === 1 ? 'Small lettering is easier to read on 2 or 3 strips.' : 'Prints one strip after another. Cut along the dashed lines, trim the sides, then tape the strips together from left to right.'}</p>
           <Choice label="Direction" value={d.turned ? 'turned' : 'upright'} options={[['upright', 'Upright'], ['turned', 'Sideways']]} onChange={(v) => set({ turned: v === 'turned' })} />
         </section>
+      ) },
+      { name: 'Save', form: (
         <section>
           <h2>Use it in a project</h2>
           <button type="button" className="secondary" disabled={saving || (!drawing?.diagram && !source)} onClick={() => void saveFullSize()}>{saving ? 'Saving…' : 'Save full-size picture'}</button>
           <p className="hint">Saves a PNG for a document, slide or poster.</p>
         </section>
-        {d.strips === 1 && (
-          <section>
-            <h2>Border</h2>
-            <BorderPicker value={d.border} onChange={(border) => set({ border })} />
-          </section>
-        )}
-      </>
-    ),
+      ) },
+      ...(d.strips === 1 ? [{ name: 'Border', form: (
+        <section>
+          <h2>Border</h2>
+          <BorderPicker value={d.border} onChange={(border) => set({ border })} />
+        </section>
+      ) }] : []),
+    ],
   };
 }
 
@@ -431,7 +460,7 @@ const TEXT_PRESETS = [[16, 'Tiny'], [22, 'Small'], [28, 'Medium'], [38, 'Large']
 export function useTextPage(settings: Settings): Page {
   const look = useLook('text', settings);
   const [t, set] = useStored<TextDocument>('text', {
-    text: 'Shopping list\n\n- Milk\n- Bread\n- Printer paper', lines: [], size: 28, bold: false, align: 'left', oneLine: true, sideways: false,
+    text: '', lines: [], size: 28, bold: false, align: 'left', oneLine: true, sideways: false,
   });
   const shared = printedLines(t, look.value).find((line) => !line.own);
   const fitted = t.oneLine && !t.sideways && shared ? Math.max(MIN_TEXT, shared.size) : t.size;
@@ -440,8 +469,8 @@ export function useTextPage(settings: Settings): Page {
     heatKind: 'text',
     render: () => renderText(t, look.value),
     key: `${JSON.stringify(t)}${look.key}`,
-    form: (
-      <>
+    sections: [
+      { name: 'Write', form: (
         <section>
           <h2>Text</h2>
           <TextEditor doc={t} look={look.value} size={fitted} onChange={set} />
@@ -458,9 +487,9 @@ export function useTextPage(settings: Settings): Page {
           <Choice label="Weight" value={t.bold ? 'bold' : 'regular'} options={[['regular', 'Regular'], ['bold', 'Bold']]} onChange={(v) => set({ bold: v === 'bold' })} />
           <Choice label="Alignment" value={t.align} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={(align) => set({ align })} />
         </section>
-        {look.form}
-      </>
-    ),
+      ) },
+      ...look.sections,
+    ],
   };
 }
 
@@ -485,23 +514,27 @@ function About() {
 
 export function useSetupPage(settings: Settings, set: (change: Partial<Settings>) => void): Page {
   const [test, setTest] = useState<'strip' | HeatKind>('strip');
+  // Before there was a switch, 0 mm was how to turn it off.
+  const pullsBack = settings.pullBack && settings.backMm > 0;
   const look: Look = { marginLeft: settings.marginLeft, marginRight: settings.marginRight, border: 'none', art: null, textScale: 1, oneLine: false };
   return {
     heatKind: test === 'picture' ? 'picture' : 'text',
     render: () => (test === 'strip' ? renderTestStrip(look) : renderHeatTest(test, look).bitmap),
     heatSteps: test === 'strip' ? undefined : () => renderHeatTest(test, look).heat,
     key: test,
-    form: (
-      <>
+    sections: [
+      { name: 'Test', form: (
         <section>
           <h2>Print a test</h2>
           <Choice label="Test" value={test} options={[['strip', 'Edges and sharpness'], ['text', 'Text and line heat'], ['picture', 'Picture heat']]} onChange={setTest} />
           <p className="hint">
             {test === 'strip'
               ? 'The ruler has a mark every 1 mm and a longer one every 5 mm, counted from each side of the 48 mm the printer can reach.'
-              : `This prints the same sample at all ${HEAT_LEVELS} heat levels. Pick the lowest one that looks solid and sharp, then set it below.`}
+              : `This prints the same sample at all ${HEAT_LEVELS} heat levels. Pick the lowest one that looks solid and sharp, then set it ${onAndroid ? 'under Heat' : 'below'}.`}
           </p>
         </section>
+      ) },
+      { name: 'Heat', form: (
         <section>
           <h2>Heat</h2>
           <Slider label="Text and lines" unit={` of ${HEAT_LEVELS}`} min={1} max={HEAT_LEVELS} value={settings.heatText} onChange={(heatText) => set({ heatText })} />
@@ -509,6 +542,8 @@ export function useSetupPage(settings: Settings, set: (change: Partial<Settings>
           <Slider label="Pictures" unit={` of ${HEAT_LEVELS}`} min={1} max={HEAT_LEVELS} value={settings.heatPicture} onChange={(heatPicture) => set({ heatPicture })} />
           <p className="hint">Used for photos. Lower it if dark areas lose detail.</p>
         </section>
+      ) },
+      { name: 'Paper', form: (
         <section>
           <h2>{PAPER_MM} mm paper</h2>
           <Slider label="Left margin" unit=" mm" min={0} max={8} step={0.5} value={settings.marginLeft / 8} onChange={(mm) => set({ marginLeft: mm * 8 })} />
@@ -516,11 +551,16 @@ export function useSetupPage(settings: Settings, set: (change: Partial<Settings>
           <p className="hint">If ruler marks are missing on one side of the test strip, set that margin to at least the number missing.</p>
           <Slider label="Extra paper after printing" unit=" mm" min={0} max={20} value={settings.feedMm} onChange={(feedMm) => set({ feedMm })} />
           <p className="hint">Increase this if the last line stays inside the printer when you tear.</p>
-          <Slider label="Pull paper back before printing" unit=" mm" min={0} max={10} value={settings.backMm} onChange={(backMm) => set({ backMm })} />
-          <p className="hint">Uses the blank paper left after you tear. Lower this if the paper slips out of the roller or the top of a print is missing.</p>
+          <Switch label="Pull paper back before printing" on={pullsBack} onChange={(pullBack) => set({ pullBack, backMm: settings.backMm || DEFAULT_SETTINGS.backMm })} />
+          {pullsBack && <Slider label="Pull back by" unit=" mm" min={1} max={10} value={settings.backMm} onChange={(backMm) => set({ backMm })} />}
+          <p className="hint">
+            {pullsBack
+              ? 'Uses the blank paper left after you tear. Lower this, or turn it off, if the paper slips out of the roller or the top of a print is missing.'
+              : 'The paper only moves forward. Each print starts with the blank paper left after you tear.'}
+          </p>
         </section>
-        {inApp && <About />}
-      </>
-    ),
+      ) },
+      ...(inApp ? [{ name: 'About', form: <About /> }] : []),
+    ],
   };
 }

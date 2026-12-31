@@ -92,7 +92,8 @@ export function renderReceipt(r: Receipt, look: Look): Bitmap {
   s.text(r.address.trim(), { size: 22, align: 'center' });
   if (r.phone.trim()) s.text(`Phone ${r.phone.trim()}`, { size: 22, align: 'center' });
   if (r.taxId.trim()) s.text(r.taxId.trim(), { size: 22, align: 'center' });
-  s.rule();
+  // Without a shop above it, the line would divide nothing.
+  if (look.art || [r.store, r.address, r.phone, r.taxId].some((t) => t.trim())) s.rule();
   if (r.number.trim()) s.pair('Receipt', r.number.trim(), { size: 22, weight: 700 });
   if (formatDate(r.date)) s.pair('Date', formatDate(r.date), { size: 22 });
   if (r.customer.trim()) s.pair('Customer', r.customer.trim(), { size: 22 });

@@ -72,6 +72,28 @@ export function Choice<T extends string | number>({ label, value, options, onCha
   );
 }
 
+interface ItemFields { name: string; quantity: string; price: string }
+/** One line of a receipt or sale. The words above the boxes show only on a phone, where there is no table heading. */
+export const ItemRow = ({ item, n, fixed, onChange, onRemove }: { item: ItemFields; n: number; /** The name belongs to a saved product. */ fixed?: boolean; onChange: (change: Partial<ItemFields>) => void; onRemove: () => void }) => {
+  const called = item.name || `Item ${n}`;
+  return (
+    <div className="item">
+      <input type="text" aria-label={`Item ${n} name`} value={item.name} readOnly={fixed} onChange={(e) => onChange({ name: e.target.value })} />
+      <input type="text" inputMode="decimal" aria-label={`${called} quantity`} value={item.quantity} onChange={(e) => onChange({ quantity: e.target.value })} />
+      <input type="text" inputMode="decimal" aria-label={`${called} price each`} value={item.price} onChange={(e) => onChange({ price: e.target.value })} />
+      <button type="button" className="remove" aria-label={`Remove ${called}`} onClick={onRemove}>×</button>
+      <span aria-hidden="true">Quantity</span><span aria-hidden="true">Price each</span>
+    </div>
+  );
+};
+
+export const Switch = ({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) => (
+  <label className="switch">
+    {label}
+    <input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} />
+  </label>
+);
+
 interface SliderProps {
   label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; unit?: string;
 }

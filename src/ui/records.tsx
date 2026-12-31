@@ -1,6 +1,6 @@
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { useEffect, useRef, useState } from 'react';
-import { saveFile } from '../core/native';
+import { onAndroid, saveFile } from '../core/native';
 import {
   isoDay, PAYMENTS, PERIODS, periodDays, shop, type Period, type ProductRow, type RecordTable, type Records as Found, type Sale, type SoldItem, type StockChange,
 } from '../core/shop';
@@ -108,6 +108,13 @@ const stockColumns: Column<StockChange>[] = [
   { sort: 'reason', name: 'Why', text: (r) => REASONS[r.reason] },
   number,
 ];
+/** A row on a phone: its name, what to know about it, and its figure. Opening it shows every column. */
+const BRIEF: Record<RecordTable, { name: string; about: string[]; figure: string }> = {
+  products: { name: 'Name', about: ['Category', 'In stock'], figure: 'Price' },
+  sales: { name: 'Sale', about: ['Paid by', 'Date', 'Status'], figure: 'Total' },
+  items: { name: 'Item', about: ['Sale', 'Quantity', 'Date', 'Status'], figure: 'Amount' },
+  stock: { name: 'Product', about: ['Why', 'Date'], figure: 'Change' },
+};
 const COLUMNS: Record<RecordTable, Column<any>[]> = { products: productColumns, sales: saleColumns, items: itemColumns, stock: stockColumns };
 
 /** A cell to type in. Leaving it saves, Escape puts it back. A refused value keeps you in the cell. */
@@ -132,7 +139,8 @@ function Cell({ label, value, column, save, onUndo }: { label: string; value: st
       value={typed ?? value} onChange={(e) => setTyped(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => void leave(typed)}
       onMouseDown={(e) => {
         // The first click chooses the whole cell, so typing replaces it. The next one places the cursor.
-        if (document.activeElement === e.currentTarget) return;
+        // On a phone the tap must stay the browser's own, or its keyboard may not open.
+        if (onAndroid || document.activeElement === e.currentTarget) return;
         e.preventDefault();
         e.currentTarget.focus();
       }}
@@ -144,7 +152,9 @@ function Cell({ label, value, column, save, onUndo }: { label: string; value: st
         }
         if (!['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
         e.preventDefault();
-        const cell = e.currentTarget.closest('td')!;
+        const cell = e.currentTarget.closest('td');
+        // On a phone each box stands alone, so there is no next row to move to.
+        if (!cell) return e.currentTarget.blur();
         const row = cell.parentElement![e.key === 'ArrowUp' ? 'previousElementSibling' : 'nextElementSibling'] as HTMLTableRowElement | null;
         const next = row?.cells[cell.cellIndex].querySelector('input');
         if (next) next.focus();
@@ -177,6 +187,8 @@ export function Records({ query, setQuery, currency, categories, attempt, setNot
   const [found, setFound] = useState<{ table: RecordTable; result: Found } | null>(null);
   const [ticked, setPicked] = useState<number[]>([]);
   const [adding, setAdding] = useState<typeof NEW | null>(null);
+  /** The row shown in full, on a phone. */
+  const [opened, setOpened] = useState('');
   const latest = useRef(0);
 
   const { table } = query;
@@ -240,6 +252,70 @@ export function Records({ query, setQuery, currency, categories, attempt, setNot
 
   const one = picked.length === 1 ? rows.find((r) => r.id === picked[0]) : undefined;
   const first = query.page * PER_PAGE;
+  const keyOf = (row: Found['rows'][number]) => `${row.id}-${'position' in row ? row.position : ''}`;
+
+  /** The table as a list, for a phone. */
+  function list() {
+    const brief = BRIEF[table];
+    const read = (row: object, name: string) => {
+      const text = columns.find((c) => c.name === name)!.text(row);
+      return name === 'In stock' ? (text ? `${text} in stock` : 'Not counted') : name === 'Quantity' ? `${text} sold` : text;
+    };
+    const sorts = columns.filter((c) => c.sort).map((c) => [c.sort!, c.name] as const);
+    return (
+      <>
+        {adding && (
+          <div className="record-new">
+            {(Object.keys(NEW) as (keyof typeof NEW)[]).map((key, i) => (
+              <TextField key={key} label={columns[i].name} name={key} form="new-product" inputMode={columns[i].number ? 'decimal' : undefined} maxLength={columns[i].maxLength} value={adding[key]} onChange={(v) => setAdding({ ...adding, [key]: v })} />
+            ))}
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="record-tools">
+            {canPick && (
+              <label className="pick">
+                <input type="checkbox" checked={picked.length === rows.length} onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.id) : [])} />
+                Choose all
+              </label>
+            )}
+            <Filter label="Sort by" value={query.sort} options={sorts} onChange={(sort) => filter({ sort })} />
+            <button type="button" className="secondary" aria-label={query.down ? 'Largest or latest first. Turn around' : 'Smallest or earliest first. Turn around'} onClick={() => filter({ down: !query.down })}>{query.down ? '↓' : '↑'}</button>
+          </div>
+        )}
+        <ul className="record-list" key={`${table} ${query.page}`} aria-label={NAMES[table]}>
+          {rows.map((row) => {
+            const key = keyOf(row);
+            const name = read(row, brief.name);
+            return (
+              <li key={key} data-picked={picked.includes(row.id) || undefined} data-cancelled={('cancelledAt' in row && row.cancelledAt) || undefined}>
+                {canPick && (
+                  <label className="pick">
+                    <input type="checkbox" aria-label={`Choose ${name}`} checked={picked.includes(row.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, row.id] : picked.filter((id) => id !== row.id))} />
+                  </label>
+                )}
+                <button type="button" aria-expanded={opened === key} onClick={() => setOpened(opened === key ? '' : key)}>
+                  <strong>{name}</strong>
+                  <strong>{table === 'products' ? formatMoney((row as ProductRow).price, currency as Currency, true) : read(row, brief.figure)}</strong>
+                  <small>{brief.about.map((n) => read(row, n)).filter(Boolean).join(', ')}</small>
+                </button>
+                {opened === key && (
+                  <dl>
+                    {columns.map((c) => (
+                      <div key={c.name}>
+                        <dt>{c.name}</dt>
+                        <dd>{c.edit && !removed ? <Cell label={`${c.name}, ${name}`} value={c.text(row)} column={c} save={(typed) => saveCell(row, c, typed)} onUndo={() => setNote('')} /> : c.text(row) || 'None'}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </>
+    );
+  }
 
   return (
     <>
@@ -293,7 +369,8 @@ export function Records({ query, setQuery, currency, categories, attempt, setNot
         if (await add()) (form.elements.namedItem('name') as HTMLInputElement).focus();
       }} />
 
-      {result && (
+      {result && onAndroid && list()}
+      {result && !onAndroid && (
         <div className="records" key={`${table} ${query.page}`} role="region" aria-label={NAMES[table]} tabIndex={0}>
           <table>
             <thead>
@@ -329,7 +406,7 @@ export function Records({ query, setQuery, currency, categories, attempt, setNot
                 </tr>
               )}
               {rows.map((row) => (
-                <tr key={`${row.id}-${'position' in row ? row.position : ''}`} data-picked={picked.includes(row.id) || undefined} data-cancelled={('cancelledAt' in row && row.cancelledAt) || undefined}>
+                <tr key={keyOf(row)} data-picked={picked.includes(row.id) || undefined} data-cancelled={('cancelledAt' in row && row.cancelledAt) || undefined}>
                   {canPick && (
                     <td className="pick">
                       <input type="checkbox" aria-label={`Choose ${columns[0].text(row)}`} checked={picked.includes(row.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, row.id] : picked.filter((id) => id !== row.id))} />
@@ -363,7 +440,7 @@ export function Records({ query, setQuery, currency, categories, attempt, setNot
       )}
       <p className="hint">
         {removed ? 'Tick a row to put it back.' : {
-          products: 'Click a cell to change it. Enter saves and moves down, Escape undoes what you typed.',
+          products: onAndroid ? 'Tap a product to see and change its details. A change is saved when you leave the box.' : 'Click a cell to change it. Enter saves and moves down, Escape undoes what you typed.',
           sales: 'You can change the customer and how it was paid. Amounts stay as they are on the receipt the customer has.',
           items: 'A record of what was sold. It changes only when a sale is cancelled or removed.',
           stock: 'A record of every change to your stock. It is written by itself and cannot be changed.',

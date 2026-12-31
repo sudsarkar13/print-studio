@@ -111,6 +111,8 @@ export const backFrames = (mm: number) => moveFrames(OP.back, mm);
 const MIN_GAP_MM = 2;
 /** How far to pull back, given what was fed out after the last print, so prints never overlap. */
 export const safeBackMm = (wantedMm: number, fedMm: number) => Math.max(0, Math.min(wantedMm, fedMm - MIN_GAP_MM));
+/** The same from the settings. 0, which sends no command, when pulling back is turned off. */
+export const pullBackMm = (settings: { pullBack: boolean; backMm: number }, fedMm: number) => (settings.pullBack ? safeBackMm(settings.backMm, fedMm) : 0);
 
 /**
  * Group whole frames into writes. A write never splits a frame, so a job can be cancelled between

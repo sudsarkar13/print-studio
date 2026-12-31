@@ -1,12 +1,14 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useState, useSyncExternalStore } from 'react';
 import { NativePrinter, inApp, onAndroid, updates } from '../core/native';
 import { Printer } from '../core/printer';
 import { openLocal, openPaired, pairedPrinters, rememberedPort } from '../core/transport';
 import { useStored } from './fields';
 import { carriesFile } from './look';
 import { useLabelPage, useLineArtPage, usePicturePage, useQrPage, useReceiptPage, useSetupPage, useTextPage, DEFAULT_SETTINGS, type Settings } from './pages';
+import { Phone } from './Phone';
 import { useShopPage } from './shop';
-import { PRINTER_KEY, Stage } from './Stage';
+import { PRINTER_KEY } from './printing';
+import { Stage } from './Stage';
 
 const TABS = {
   shop: ['Shop', 'receipt'],
@@ -23,7 +25,12 @@ type Tab = keyof typeof TABS;
 if (location.hash === '#diagrams') location.replace('#lineart');
 // Products and sales need the app's database, so a plain browser does not offer them.
 const SHOWN = (Object.keys(TABS) as Tab[]).filter((t) => inApp || t !== 'shop');
-const currentTab = (): Tab => SHOWN.find((t) => t === location.hash.slice(1)) ?? SHOWN[0];
+/** The page, then the screen inside it, which only a phone has: "shop/sale". */
+const currentPlace = (): { tab: Tab | 'create'; place: string } => {
+  const [tab, place = ''] = location.hash.slice(1).split('/');
+  if (onAndroid && tab === 'create') return { tab, place: '' };
+  return { tab: SHOWN.find((t) => t === tab) ?? (onAndroid && !inApp ? 'create' : SHOWN[0]), place };
+};
 
 const printer = inApp ? new NativePrinter() : new Printer();
 
@@ -41,12 +48,12 @@ function UpdateBar() {
 }
 
 export function App() {
-  const [tab, setTab] = useState(currentTab);
+  const [{ tab, place }, setPlace] = useState(currentPlace);
   const [settings, setSettings] = useStored<Settings>('settings', DEFAULT_SETTINGS);
   const [, refresh] = useState(0);
 
   useEffect(() => {
-    const change = () => setTab(currentTab());
+    const change = () => setPlace(currentPlace());
     addEventListener('hashchange', change);
     if (printer instanceof Printer) void (async () => {
       const name = localStorage.getItem(PRINTER_KEY);
@@ -84,6 +91,9 @@ export function App() {
     setup: useSetupPage(settings, setSettings),
   };
 
+  if (onAndroid || tab === 'create') {
+    return <Phone tab={tab} place={place} pages={pages} names={TABS} notice={<UpdateBar />} settings={settings} setSettings={setSettings} printer={printer} />;
+  }
   return (
     <div className="app" data-wide={pages[tab].wide || undefined}>
       <div className="editor">
@@ -96,7 +106,7 @@ export function App() {
             ))}
           </nav>
         </header>
-        <main key={tab}>{pages[tab].form}</main>
+        <main key={tab}>{pages[tab].sections.map((s) => <Fragment key={s.name}>{s.form}</Fragment>)}</main>
       </div>
       <Stage tab={tab} page={pages[tab]} noun={TABS[tab][1]} settings={settings} setSettings={setSettings} printer={printer} />
     </div>

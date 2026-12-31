@@ -1,4 +1,5 @@
 /** What the Rust app provides. In a plain browser `inApp` is false and none of this is used. */
+import { onBackButtonPress } from '@tauri-apps/api/app';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { documentDir, join } from '@tauri-apps/api/path';
@@ -108,6 +109,13 @@ export const updates = {
   install: () => invoke('updates_install'),
 };
 export const onAndroid = /Android/.test(navigator.userAgent);
+
+/** Makes Android's Back button do nothing until the returned function is called. */
+export function holdBack(): () => void {
+  if (!inApp || !onAndroid) return () => {};
+  const listening = onBackButtonPress(() => {});
+  return () => void listening.then((l) => l.unregister());
+}
 
 /* ---------- Files ---------- */
 

@@ -6,7 +6,7 @@ import { receiptTotals, renderLabel, renderReceipt, type Receipt } from '../prin
 import { formatMoney, parseMoney, parsePercent, type Currency } from '../print/money';
 import { plain, readPrice, readStock, receiptOf, renderSummary, saleNumber, salesTable } from '../print/shop';
 import { LayoutError, type Look } from '../print/sheet';
-import { Choice, TextField, useStored } from './fields';
+import { Choice, ItemRow, TextField, useStored } from './fields';
 import type { Page } from './pages';
 import { FIRST_QUERY, Records } from './records';
 
@@ -36,7 +36,7 @@ const matches = (p: Product, text: string) => `${p.name} ${p.code} ${p.category}
 const say = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** `store` is the Receipt page's own form: the shop uses its name, address, tax and currency. */
-export function useShopPage(store: Receipt, look: Look, lookKey: string, open: boolean): Page {
+export function useShopPage(store: Receipt, look: Look, lookKey: string, open: boolean) {
   const [view, setView] = useState<'sell' | 'products' | 'sales' | 'records'>('sell');
   const [products, setProducts] = useState<Product[] | null>(null);
   const [cart, setCart] = useStored<Cart>('cart', newCart());
@@ -53,6 +53,12 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
   const [query, setQuery] = useState(FIRST_QUERY);
   const restoring = useRef<HTMLInputElement>(null);
   const selling = useRef(false);
+  /** On a phone, closing what was opened from Records goes back there. */
+  const [fromRecords, setFromRecords] = useState(false);
+  const leave = () => {
+    if (fromRecords) setView('records');
+    setFromRecords(false);
+  };
 
   const money = (n: number, currency: string = store.currency) => formatMoney(n, currency as Currency, true);
 
@@ -96,6 +102,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
     if (there && count) setItem(there.key, { quantity: String(Number((count + 1).toFixed(3))) });
     else change({ items: [...cart.items, { key: crypto.randomUUID(), productId: p.id, name: p.name, quantity: '1', price: plain(p.price) }] });
   }
+  const addItem = () => change({ items: [...cart.items, { key: crypto.randomUUID(), productId: null, name: '', quantity: '1', price: '' }] });
   const filled = cart.items.filter((i) => i.name.trim() || i.price.trim());
   const cartReceipt: Receipt = { ...store, number: '', date: '', customer: cart.customer, items: filled.map((i) => ({ id: i.key, ...i })), discount: cart.discount, payment: cart.payment };
   let total: number | null = null;
@@ -132,8 +139,7 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
   }
 
   const found = (products ?? []).filter((p) => matches(p, find));
-  const sell = (
-    <>
+  const shelf = (
       <section>
         <h2>Products</h2>
         {products?.length ? (
@@ -168,26 +174,26 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
           </div>
         )}
       </section>
+  );
+  const clear = cart.items.length > 0 && <button type="button" className="quiet" onClick={() => change(newCart(cart.payment))}>Clear</button>;
+  const basket = (
       <section>
         <div className="section-head">
           <h2>This sale</h2>
-          {cart.items.length > 0 && <button type="button" className="quiet" onClick={() => change(newCart(cart.payment))}>Clear</button>}
+          {clear}
         </div>
         {cart.items.length > 0 && (
           <div className="items" role="group" aria-label="Items in this sale">
             <div className="item item-head" aria-hidden="true"><span>Item</span><span>Quantity</span><span>Price each</span><span /></div>
             {cart.items.map((item, i) => (
-              <div className="item" key={item.key}>
-                <input type="text" aria-label={`Item ${i + 1} name`} value={item.name} readOnly={item.productId !== null} onChange={(e) => setItem(item.key, { name: e.target.value })} />
-                <input type="text" inputMode="decimal" aria-label={`${item.name || `Item ${i + 1}`} quantity`} value={item.quantity} onChange={(e) => setItem(item.key, { quantity: e.target.value })} />
-                <input type="text" inputMode="decimal" aria-label={`${item.name || `Item ${i + 1}`} price each`} value={item.price} onChange={(e) => setItem(item.key, { price: e.target.value })} />
-                <button type="button" className="remove" aria-label={`Remove ${item.name || `item ${i + 1}`}`} onClick={() => change({ items: cart.items.filter((x) => x.key !== item.key) })}>×</button>
-              </div>
+              <ItemRow key={item.key} item={item} n={i + 1} fixed={item.productId !== null} onChange={(patch) => setItem(item.key, patch)} onRemove={() => change({ items: cart.items.filter((x) => x.key !== item.key) })} />
             ))}
           </div>
         )}
-        <button type="button" className="secondary" onClick={() => change({ items: [...cart.items, { key: crypto.randomUUID(), productId: null, name: '', quantity: '1', price: '' }] })}>Add another item</button>
+        <button type="button" className="secondary" onClick={addItem}>Add another item</button>
       </section>
+  );
+  const payment = (
       <section>
         <h2>Payment</h2>
         <Choice label="Paid by" value={cart.payment} options={PAYMENTS.map((p) => [p, p] as const)} onChange={(payment) => change({ payment })} />
@@ -203,7 +209,6 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
           </div>
         )}
       </section>
-    </>
   );
 
   /* ---------- Products ---------- */
@@ -214,13 +219,12 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
       const saved = await shop.saveProduct({ ...draft, price: readPrice(draft.price), stock: readStock(draft.stock) });
       await loadProducts();
       setNote(`${saved.name} saved.`);
-      setDraft(draft.id ? draftOf(saved) : NEW_PRODUCT);
+      // They may have closed it while it was being saved.
+      setDraft((now) => now && (draft.id ? draftOf(saved) : NEW_PRODUCT));
     });
   }
   const listed = (products ?? []).filter((p) => matches(p, find));
-  const catalogue = (
-    <>
-      {draft ? (
+  const editor = draft && (
         <section>
           <div className="section-head">
             <h2>{draft.id ? 'Change product' : 'New product'}</h2>
@@ -249,9 +253,11 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
             </div>
           </form>
         </section>
-      ) : (
+  );
+  const addProduct = (
         <button type="button" className="secondary start" onClick={() => { setNote(''); setDraft(NEW_PRODUCT); }}>Add product</button>
-      )}
+  );
+  const productList = (
       <section>
         <h2>Your products</h2>
         {(products?.length ?? 0) > 5 && <TextField label="Find" value={find} onChange={setFind} placeholder="Name, code or category" />}
@@ -270,15 +276,13 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
         )}
         {products && !listed.length && <p className="hint">{products.length ? 'Nothing matches.' : 'Products you save appear here.'}</p>}
       </section>
-    </>
   );
 
   /* ---------- Sales ---------- */
 
   const [from, to] = periodDays(period);
   const span = from === to ? shortDate(from) : `${shortDate(from)} to ${shortDate(to)}`;
-  const history = (
-    <>
+  const figures = (
       <section>
         <Choice label="Time" value={period} options={(Object.keys(PERIODS) as Period[]).map((p) => [p, PERIODS[p]] as const)} onChange={(p) => { setChosen(null); setPeriod(p); }} />
         {report && (
@@ -288,6 +292,18 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
           </div>
         )}
       </section>
+  );
+  const cancelSale = chosen && !chosen.cancelledAt && (
+          <button type="button" className="secondary" disabled={working} onClick={async () => {
+            if (!(await confirm(`Cancel sale ${saleNumber(chosen.number)} for ${money(chosen.total, chosen.currency)}? Its items go back into stock. This cannot be undone.`, { title: 'Cancel sale', okLabel: 'Cancel sale', cancelLabel: 'Keep it', kind: 'warning' }))) return;
+            await attempt(async () => {
+              const cancelled = await shop.cancelSale(chosen.id);
+              setChosen((now) => now && cancelled);
+              await Promise.all([loadReport(), loadProducts()]);
+            });
+          }}>Cancel sale {saleNumber(chosen.number)}</button>
+        );
+  const salesList = (
       <section>
         <div className="section-head">
           <h2>Sales</h2>
@@ -307,16 +323,10 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
           </ul>
         ) : report && <p className="hint">No sales in this time.</p>}
         {report && report.sales.length === 500 && <p className="hint">Showing the latest 500. The totals above count every sale.</p>}
-        {chosen && !chosen.cancelledAt && (
-          <button type="button" className="secondary" disabled={working} onClick={async () => {
-            if (!(await confirm(`Cancel sale ${saleNumber(chosen.number)} for ${money(chosen.total, chosen.currency)}? Its items go back into stock. This cannot be undone.`, { title: 'Cancel sale', okLabel: 'Cancel sale', cancelLabel: 'Keep it', kind: 'warning' }))) return;
-            await attempt(async () => {
-              setChosen(await shop.cancelSale(chosen.id));
-              await Promise.all([loadReport(), loadProducts()]);
-            });
-          }}>Cancel sale {saleNumber(chosen.number)}</button>
-        )}
+        {cancelSale}
       </section>
+  );
+  const keeping = (
       <section>
         <h2>Your records</h2>
         <p>Everything is kept on this device, with a backup made each day you sell. Save a copy somewhere else now and then, such as a USB drive.</p>
@@ -355,7 +365,6 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
           </>
         )}
       </section>
-    </>
   );
 
   /* ---------- Records ---------- */
@@ -371,8 +380,8 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
         setDone(null);
         await loadProducts();
       }}
-      openLabel={(p) => { setDraft(draftOf(p)); setView('products'); }}
-      openReceipt={(s) => { setChosen(s); setView('sales'); }}
+      openLabel={(p) => { setDraft(draftOf(p)); setView('products'); setFromRecords(onAndroid); }}
+      openReceipt={(s) => { setChosen(s); setView('sales'); setFromRecords(onAndroid); }}
     />
   );
 
@@ -397,7 +406,16 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
   }
 
   const unfinished = view === 'sell' && !done && filled.length > 0;
+  const views = <Choice label="Show" value={view} options={[['sell', 'Sell'], ['products', 'Products'], ['sales', 'Sales'], ['records', 'Records']]} onChange={(v) => { setFind(''); setProblem(''); setNote(''); setView(v); }} />;
+  const message = (problem || note) && <p className={problem ? 'problem' : 'good'} role={problem ? 'alert' : 'status'}>{problem || note}</p>;
   return {
+    shop: {
+      view, views, message, shelf, basket, payment, clear, editor, addProduct, productList, figures, salesList, cancelSale, keeping, records, working,
+      ready: !!products, addItem, started: cart.items.length > 0,
+      // Three of one thing are three items, but 1.5 kg of rice is one.
+      count: filled.reduce((n, i) => n + (Number.isInteger(Number(i.quantity)) ? Number(i.quantity) : 1), 0), total: total === null ? null : money(total), finish, done, newSale: () => { setDone(null); setNote(''); },
+      draft, chosen, close: () => { setDraft(null); setChosen(null); leave(); },
+    },
     heatKind: 'text',
     wide: view === 'records',
     render,
@@ -410,12 +428,18 @@ export function useShopPage(store: Receipt, look: Look, lookKey: string, open: b
         }
       : undefined,
     key: JSON.stringify([view, cart, done, draft, selected, chosen, report, period, !!products, problem, store]) + lookKey,
-    form: (
+    sections: [{ name: 'Shop', form: (
       <>
-        <Choice label="Show" value={view} options={[['sell', 'Sell'], ['products', 'Products'], ['sales', 'Sales'], ['records', 'Records']]} onChange={(v) => { setFind(''); setProblem(''); setNote(''); setView(v); }} />
-        {(problem || note) && <p className={problem ? 'problem' : 'good'} role={problem ? 'alert' : 'status'}>{problem || note}</p>}
-        {{ sell, products: catalogue, sales: history, records }[view]}
+        {views}
+        {message}
+        {{
+          sell: <>{shelf}{basket}{payment}</>,
+          products: <>{editor || addProduct}{productList}</>,
+          sales: <>{figures}{salesList}{keeping}</>,
+          records,
+        }[view]}
       </>
-    ),
-  };
+    ) }],
+  } satisfies Page & { shop: object };
 }
+export type ShopPage = ReturnType<typeof useShopPage>;

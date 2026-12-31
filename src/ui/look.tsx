@@ -7,7 +7,7 @@ import { GRAPHICS, graphicOf, type GraphicId } from '../print/graphics';
 import type { PlateText } from '../print/plates';
 import type { Look, PictureSource } from '../print/sheet';
 import { Choice, ExactSlider, Field, Slider, TextField, useStored } from './fields';
-import type { Settings } from './pages';
+import type { Section, Settings } from './pages';
 
 /* ---------- Pictures the person adds ---------- */
 
@@ -146,7 +146,7 @@ export function PictureDrop({ file }: { file: PictureFile }) {
       <label className="drop" data-over={over || undefined}>
         <input type="file" accept="image/*" onChange={(e) => { void file.load(e.target.files?.[0]); e.target.value = ''; }} />
         <strong>{file.source ? 'Choose a different picture' : 'Choose a picture'}</strong>
-        <span>or drop it here, or paste it</span>
+        {!onAndroid && <span>or drop it here, or paste it</span>}
       </label>
       {(canPaste || file.source) && (
         <div className="actions">
@@ -377,8 +377,8 @@ export function useLook(page: string, settings: Settings) {
       : d.art === 'picture' && file.source ? { type: 'picture', source: file.source, mm: d.mm, options: { style: d.photo ? 'smooth' : 'lineart', brightness: 0, contrast: 0 } }
       : null,
   };
-  const form = (
-    <>
+  const sections: Section[] = [
+    { name: 'Picture', form: (
       <section>
         <h2>Picture at the top</h2>
         <Choice label="Type" value={d.art} options={[['none', 'None'], ['graphic', 'Built-in graphic'], ['picture', 'My logo or picture']]} onChange={(art) => set({ art })} />
@@ -391,18 +391,20 @@ export function useLook(page: string, settings: Settings) {
         )}
         {d.art !== 'none' && <Slider label="Width" unit=" mm" min={6} max={43} value={d.mm} onChange={(mm) => set({ mm })} />}
       </section>
+    ) },
+    { name: 'Border', form: (
       <section>
         <h2>Border</h2>
         <BorderPicker value={d.border} onChange={(border) => set({ border })} />
       </section>
-    </>
-  );
-  const textForm = (
+    ) },
+  ];
+  const textSection: Section = { name: 'Text size', form: (
     <section>
       <h2>Text size</h2>
       <ExactSlider label="Size of all text" unit="%" min={50} max={200} value={d.textPercent} onChange={(textPercent) => set({ textPercent })} />
       <Choice label="Long lines" value={d.oneLine ? 'fit' : 'wrap'} options={[['wrap', 'Continue on the next line'], ['fit', 'Shrink to fit one line']]} onChange={(v) => set({ oneLine: v === 'fit' })} />
     </section>
-  );
-  return { value, form, textForm, key: `${JSON.stringify(d)}${file.version}` };
+  ) };
+  return { value, sections, textSection, key: `${JSON.stringify(d)}${file.version}` };
 }
