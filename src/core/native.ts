@@ -96,17 +96,21 @@ export class NativePrinter {
 /* ---------- Updates ---------- */
 
 export interface UpdateState {
-  phase: 'off' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'installing' | 'failed';
+  phase: 'off' | 'idle' | 'checking' | 'current' | 'downloading' | 'available' | 'ready' | 'installing' | 'failed';
   current: string;
   version: string | null;
   notes: string | null;
   progress: number | null;
   error: string | null;
+  /** Whether the phone lets the app update itself. Always true on a computer. */
+  allowed: boolean;
 }
 export const updates = {
-  ...mirror<UpdateState>('updates', 'updates_state', { phase: 'off', current: '', version: null, notes: null, progress: null, error: null }),
+  ...mirror<UpdateState>('updates', 'updates_state', { phase: 'off', current: '', version: null, notes: null, progress: null, error: null, allowed: true }),
   check: () => invoke('updates_check'),
+  /** Installs a downloaded version, or downloads one that is only available. */
   install: () => invoke('updates_install'),
+  allow: () => invoke('updates_allow'),
 };
 export const onAndroid = /Android/.test(navigator.userAgent);
 

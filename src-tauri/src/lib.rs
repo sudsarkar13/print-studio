@@ -125,17 +125,32 @@ async fn updates_check(app: AppHandle) -> Result<(), String> {
 async fn updates_install(app: AppHandle) -> Result<(), String> {
     updates::install(&app, true).await
 }
+/// Opens the phone's switch that lets the app update itself. Computers have no such switch.
+#[tauri::command]
+async fn updates_allow(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return updates::allow(&app).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+pub(crate) async fn back_up_shop(app: &AppHandle) {
+    let shop = app.state::<Shop>();
+    if shop.is_open() {
+        if let Err(error) = shop.back_up(false).await {
+            eprintln!("shop: backup: {error}");
+        }
+    }
+}
 
 /// Backs the shop up and closes its database cleanly.
 pub(crate) async fn settle_shop(app: &AppHandle) {
-    let shop = app.state::<Shop>();
     let _ = tokio::time::timeout(Duration::from_secs(20), async {
-        if shop.is_open() {
-            if let Err(error) = shop.back_up(false).await {
-                eprintln!("shop: backup: {error}");
-            }
-        }
-        shop.close().await;
+        back_up_shop(app).await;
+        app.state::<Shop>().close().await;
     })
     .await;
 }
@@ -156,7 +171,7 @@ pub fn run() {
     }
     #[cfg(target_os = "android")]
     {
-        builder = builder.plugin(print_studio_shop_android::init());
+        builder = builder.plugin(print_studio_shop_android::init()).plugin(print_studio_shop_android::updates::init());
     }
     match tauri_plugin_blec::try_init() {
         Ok(plugin) => builder = builder.plugin(plugin),
@@ -201,7 +216,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             printer_state, printer_find, printer_connect, printer_remember, printer_forget, printer_cancel, printer_print,
-            shop_act, shop_export, shop_restore, shop_open_copy, copied_picture, updates_state, updates_check, updates_install
+            shop_act, shop_export, shop_restore, shop_open_copy, copied_picture, updates_state, updates_check, updates_install, updates_allow
         ])
         .build(tauri::generate_context!())
         .expect("Print Studio could not start")

@@ -1,6 +1,9 @@
 //! Oliphaunt's Rust crate covers computers. On Android the same PostgreSQL is reached through its
 //! Kotlin kit, which this small plugin wraps. The screen cannot call it: only the Rust shop does.
+//! `updates` holds the other thing that needs Kotlin: installing a new version.
 #![cfg(target_os = "android")]
+
+pub mod updates;
 
 use std::sync::OnceLock;
 

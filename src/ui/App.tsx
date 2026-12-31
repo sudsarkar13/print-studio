@@ -38,11 +38,19 @@ const printer = inApp ? new NativePrinter() : new Printer();
 function UpdateBar() {
   const u = useSyncExternalStore(updates.subscribe, updates.getState);
   const [problem, setProblem] = useState('');
-  if (u.phase !== 'ready') return null;
+  const [asked, setAsked] = useState(false);
+  const fetching = u.phase === 'downloading' && asked;
+  if (u.phase !== 'ready' && u.phase !== 'available' && !fetching) return null;
+  const go = () => {
+    setProblem('');
+    setAsked(true);
+    updates.install().catch((e) => setProblem(String(e)));
+  };
+  const says = fetching ? `Downloading version ${u.version}… ${Math.round((u.progress ?? 0) * 100)}%` : `Version ${u.version} is ${u.phase}.`;
   return (
     <div className="update" role="status">
-      <p>{problem || (onAndroid ? `Version ${u.version} is available.` : `Version ${u.version} is ready.`)}</p>
-      <button type="button" className="secondary" onClick={() => updates.install().catch((e) => setProblem(String(e)))}>{onAndroid ? 'Get it' : 'Restart to update'}</button>
+      <p>{problem || says}</p>
+      {!fetching && <button type="button" className="secondary" onClick={go}>{u.phase === 'available' ? 'Get it' : onAndroid ? 'Update now' : 'Restart to update'}</button>}
     </div>
   );
 }

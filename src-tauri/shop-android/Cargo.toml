@@ -1,7 +1,7 @@
 [package]
 name = "print-studio-shop-android"
-version = "1.0.0-alpha.1"
-description = "PostgreSQL for the shop on Android, through Oliphaunt's Kotlin kit"
+version = "1.0.0-beta.1"
+description = "What needs Kotlin on Android: PostgreSQL for the shop, and installing new versions"
 edition = "2024"
 links = "print-studio-shop-android"
 

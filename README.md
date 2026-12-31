@@ -17,7 +17,7 @@ It finds the printer over Bluetooth Low Energy, so there is nothing to pair. The
 | | Printing | Shop | Updates |
 |---|---|---|---|
 | Mac with an Apple chip, Windows, Linux | yes | yes | downloads and installs by itself |
-| Android | yes | yes | says when there is a new version and opens the download |
+| Android | yes | yes | downloads on Wi-Fi and installs by itself, once allowed |
 | Linux older than Ubuntu 24.04, Fedora 39 or Debian 13 | no: the database needs GLIBC 2.38 | | |
 | Mac with an Intel chip | no build: the database has none | | |
 
@@ -32,6 +32,8 @@ A backup is written each day something is sold, and before a restore or an updat
 ## Updates
 
 The app looks for a new version when it opens and every six hours, downloads it, checks its signature, and installs it when the person presses the button or closes the app. It never does so during a print.
+
+On Android the person first allows it once: **Setup → Let it update itself**. New versions then download on Wi-Fi and install a minute after the person leaves the app. On mobile data the app says there is a new version and waits to be asked. Android 11 and older always ask before installing.
 
 To publish one, run `node scripts/set-version.mjs 1.0.1`, commit, and push a tag such as `v1.0.1`. `.github/workflows/release.yml` builds every system and publishes only when all of them have worked.
 
@@ -56,7 +58,7 @@ Wikimedia asks programs for a contact address before it allows many full-size do
 ## Code
 
 - `src-tauri/src`: the app. `protocol.rs` and `printer.rs` run the printer, `ble.rs` is the Bluetooth link, `linux.rs` the link to a paired printer on Linux, `shop/` the database, `updates.rs` the updates.
-- `src-tauri/shop-android`: the database on Android, through Oliphaunt's Kotlin kit.
+- `src-tauri/shop-android`: what needs Kotlin on Android: the database, through Oliphaunt's Kotlin kit, and installing new versions.
 - `src/core`: what the screens share, and the browser version's own printer code.
 - `src/print`: page layout, receipts, labels, codes and money. Borders are in `borders.ts`, labelled diagrams in `diagrams/`, and plate names in `anatomy.data.json`.
 - `scripts/build-graphics.mjs`: chooses the built-in graphics from Phosphor Icons (MIT) and sorts them into categories.

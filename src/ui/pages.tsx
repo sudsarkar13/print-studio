@@ -495,19 +495,32 @@ export function useTextPage(settings: Settings): Page {
 
 function About() {
   const u = useSyncExternalStore(updates.subscribe, updates.getState);
+  const [problem, setProblem] = useState('');
   const says = {
     off: 'This copy was built without automatic updates.', idle: '', checking: 'Checking…', current: 'You have the latest version.',
-    downloading: `Downloading version ${u.version}…`, ready: onAndroid ? `Version ${u.version} is available.` : `Version ${u.version} is ready to install.`,
+    downloading: `Downloading version ${u.version}…`, available: `Version ${u.version} is available.`, ready: `Version ${u.version} is ready to install.`,
     installing: 'Installing…', failed: u.error ?? '',
   }[u.phase];
   return (
     <section>
       <h2>Print Studio {u.current}</h2>
       {says && <p role="status">{says}</p>}
-      {u.phase !== 'off' && u.phase !== 'ready' && (
+      {!['off', 'available', 'ready'].includes(u.phase) && (
         <button type="button" className="secondary" disabled={!['idle', 'current', 'failed'].includes(u.phase)} onClick={() => void updates.check()}>Check for updates</button>
       )}
-      {u.phase !== 'off' && !onAndroid && <p className="hint">New versions download by themselves. They install when you close the app, never during a print.</p>}
+      {u.phase !== 'off' && u.allowed && (
+        <p className="hint">
+          {onAndroid
+            ? 'New versions download by themselves on Wi-Fi. They install a minute after you leave the app, never during a print. Print Studio closes while it updates.'
+            : 'New versions download by themselves. They install when you close the app, never during a print.'}
+        </p>
+      )}
+      {u.phase !== 'off' && !u.allowed && (
+        <>
+          <button type="button" className="secondary" onClick={() => updates.allow().catch((e) => setProblem(String(e)))}>Let it update itself</button>
+          <p className="hint">{problem || 'Opens the phone’s settings. Turn on “Allow from this source” there, then come back.'}</p>
+        </>
+      )}
     </section>
   );
 }

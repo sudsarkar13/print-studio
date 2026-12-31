@@ -1,20 +1,33 @@
 //! Finds, downloads and installs new versions.
 //!
+//! `phone` holds the parts that differ on Android.
+//!
 //! A new version is downloaded quietly. It is installed when the person presses the button, or when
-//! they close the app, and never while something is printing. The shop is backed up first.
+//! they close the app (on Android, leave it), and never while something is printing. The shop is backed up first.
 //! Every download must carry a signature made with the private key that matches the public key in
 //! tauri.conf.json, so a tampered file is refused.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+
+#[cfg(mobile)]
+mod phone;
+#[cfg(any(mobile, test))]
+mod signature;
+#[cfg(mobile)]
+pub use phone::{allow, install};
+#[cfg(mobile)]
+use phone::{Payload, fetched, find};
 
 /// Where the list of versions lives. Set when the app is built; empty means updates are not set up.
 const ADDRESS: Option<&str> = option_env!("PRINT_STUDIO_UPDATES");
 const FIRST_CHECK: Duration = Duration::from_secs(8);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// Timers stand still while a computer or phone sleeps, so the clock is looked at instead.
+const LOOK_AT_CLOCK: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -26,7 +39,10 @@ pub enum Phase {
     Checking,
     Current,
     Downloading,
-    /// Downloaded and checked. On Android: there is a new version to fetch.
+    /// On Android only: there is a new version, not downloaded because that needs the person's OK.
+    #[cfg_attr(desktop, allow(dead_code))]
+    Available,
+    /// Downloaded and checked.
     Ready,
     Installing,
     Failed,
@@ -41,12 +57,16 @@ pub struct State {
     /// 0 to 1, or none when the size is not known.
     pub progress: Option<f64>,
     pub error: Option<String>,
+    /// Whether the system lets the app update itself. Only Android has to be asked.
+    pub allowed: bool,
 }
 
 #[cfg(desktop)]
 type Payload = (tauri_plugin_updater::Update, Vec<u8>);
-#[cfg(mobile)]
-type Payload = String;
+#[cfg(desktop)]
+fn fetched(_: &Payload) -> bool {
+    true
+}
 
 #[derive(Default)]
 pub struct Updates {
@@ -84,17 +104,26 @@ pub fn start(app: &AppHandle) {
     let on = address().is_some();
     set(app, |s| {
         s.current = app.package_info().version.to_string();
+        s.allowed = cfg!(desktop);
         s.phase = if on { Phase::Idle } else { Phase::Off };
     });
     if !on {
         return;
+    }
+    #[cfg(mobile)]
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { phone::watch(&app).await });
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
             check(&app, false).await;
-            tokio::time::sleep(CHECK_EVERY).await;
+            let last = SystemTime::now();
+            while last.elapsed().is_ok_and(|since| since < CHECK_EVERY) {
+                tokio::time::sleep(LOOK_AT_CLOCK).await;
+            }
         }
     });
 }
@@ -114,8 +143,9 @@ pub async fn check(app: &AppHandle, asked: bool) {
     match find(app).await {
         Ok(None) => set(app, |s| s.phase = Phase::Current),
         Ok(Some(payload)) => {
+            let phase = if fetched(&payload) { Phase::Ready } else { Phase::Available };
             *updates.ready.lock().unwrap() = Some(payload);
-            set(app, |s| s.phase = Phase::Ready);
+            set(app, |s| s.phase = phase);
         }
         Err(error) => {
             eprintln!("updates: {error}");
@@ -161,28 +191,6 @@ async fn find(app: &AppHandle) -> Result<Option<Payload>, String> {
     Ok(Some((update, bytes)))
 }
 
-/// Android installs apps itself, so this only finds the newer version. Its own signature check then
-/// refuses a package that was not made with the same key as the installed one.
-#[cfg(mobile)]
-async fn find(app: &AppHandle) -> Result<Option<Payload>, String> {
-    let list: serde_json::Value = reqwest::get(address().ok_or("no address")?)
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
-    let version = list["version"].as_str().unwrap_or_default().trim_start_matches('v');
-    let newer = semver::Version::parse(version).map_err(|e| e.to_string())? > app.package_info().version;
-    let link = list["platforms"]["android"]["url"].as_str().filter(|u| u.starts_with("https://"));
-    let (true, Some(link)) = (newer, link) else { return Ok(None) };
-    set(app, |s| {
-        s.version = Some(version.into());
-        s.notes = list["notes"].as_str().map(Into::into);
-    });
-    Ok(Some(link.into()))
-}
-
 /// Installs what was downloaded. With `restart`, opens the new version afterwards.
 #[cfg(desktop)]
 pub async fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
@@ -207,9 +215,21 @@ pub async fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(mobile)]
-pub async fn install(app: &AppHandle, _restart: bool) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let link = app.state::<Updates>().ready.lock().unwrap().clone().ok_or("There is no update to install.")?;
-    app.opener().open_url(link, None::<&str>).map_err(|e| e.to_string())
+#[cfg(test)]
+mod tests {
+    use super::signature::check;
+
+    // Made with `tauri signer` and a key that is used for nothing else.
+    const KEY: &str = include_str!("updates/test/key.pub");
+    const SIGNATURE: &str = include_str!("updates/test/app.sig");
+
+    #[test]
+    fn only_an_untouched_signed_file_is_accepted() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/updates/test");
+        let released = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(check(&folder.join("app"), SIGNATURE, KEY), Ok(()));
+        assert!(check(&folder.join("changed"), SIGNATURE, KEY).is_err(), "a changed file");
+        assert!(check(&folder.join("app"), SIGNATURE, released["plugins"]["updater"]["pubkey"].as_str().unwrap()).is_err(), "another key");
+        assert!(check(&folder.join("app"), "", KEY).is_err(), "no signature");
+    }
 }
