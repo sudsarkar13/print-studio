@@ -1,5 +1,6 @@
 //! Updates on Android. A new version is downloaded quietly on Wi-Fi and handed to Android's installer
 //! once the person has been out of the app for a minute. On mobile data it waits to be asked for.
+//! Some phones want the person to confirm each version; there it waits for the button.
 //! Android refuses all of this until the person allows it once in the phone's settings.
 
 use std::fs;
@@ -166,13 +167,16 @@ pub async fn watch(app: &AppHandle) {
         let Ok(phone) = android::look().await else { continue };
         let updates = app.state::<Updates>();
         let state = updates.state();
-        if state.allowed != phone.allowed {
-            set(app, |s| s.allowed = phone.allowed);
+        if state.allowed != phone.allowed || state.quiet != phone.quiet {
+            set(app, |s| {
+                s.allowed = phone.allowed;
+                s.quiet = phone.quiet;
+            });
         }
         match state.phase {
             Phase::Available if phone.allowed && !phone.metered => check(app, false).await,
-            // If Android wants to ask first, only the button can do it, so it is tried once.
-            Phase::Ready if quietly && phone.away && phone.allowed && !app.state::<crate::Printing>().busy() => {
+            // If Android wants to ask after all, only the button can do it, so it is tried once.
+            Phase::Ready if quietly && phone.quiet && phone.away && phone.allowed && !app.state::<crate::Printing>().busy() => {
                 quietly = install(app, false).await.is_ok();
             }
             _ => {}

@@ -104,9 +104,11 @@ export interface UpdateState {
   error: string | null;
   /** Whether the phone lets the app update itself. Always true on a computer. */
   allowed: boolean;
+  /** Whether it may do so without asking each time. Some phones insist on asking. */
+  quiet: boolean;
 }
 export const updates = {
-  ...mirror<UpdateState>('updates', 'updates_state', { phase: 'off', current: '', version: null, notes: null, progress: null, error: null, allowed: true }),
+  ...mirror<UpdateState>('updates', 'updates_state', { phase: 'off', current: '', version: null, notes: null, progress: null, error: null, allowed: true, quiet: true }),
   check: () => invoke('updates_check'),
   /** Installs a downloaded version, or downloads one that is only available. */
   install: () => invoke('updates_install'),

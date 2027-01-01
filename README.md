@@ -33,7 +33,7 @@ A backup is written each day something is sold, and before a restore or an updat
 
 The app looks for a new version when it opens and every six hours, downloads it, checks its signature, and installs it when the person presses the button or closes the app. It never does so during a print.
 
-On Android the person first allows it once: **Setup → Let it update itself**. New versions then download on Wi-Fi and install a minute after the person leaves the app. On mobile data the app says there is a new version and waits to be asked. Android 11 and older always ask before installing.
+On Android the person first allows it once: **Setup → Let it update itself**. New versions then download on Wi-Fi and install a minute after the person leaves the app. On mobile data the app says there is a new version and waits to be asked. Android 11 and older, and Xiaomi, Redmi and POCO phones, insist on asking each time: there the person presses **Update now** and confirms.
 
 To publish one, run `node scripts/set-version.mjs 1.0.1`, commit, and push a tag such as `v1.0.1`. `.github/workflows/release.yml` builds every system and publishes only when all of them have worked.
 

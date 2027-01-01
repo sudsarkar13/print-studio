@@ -59,6 +59,8 @@ pub struct State {
     pub error: Option<String>,
     /// Whether the system lets the app update itself. Only Android has to be asked.
     pub allowed: bool,
+    /// Whether new versions install without the person confirming each one. Some phones insist on that.
+    pub quiet: bool,
 }
 
 #[cfg(desktop)]
@@ -105,6 +107,7 @@ pub fn start(app: &AppHandle) {
     set(app, |s| {
         s.current = app.package_info().version.to_string();
         s.allowed = cfg!(desktop);
+        s.quiet = cfg!(desktop);
         s.phase = if on { Phase::Idle } else { Phase::Off };
     });
     if !on {

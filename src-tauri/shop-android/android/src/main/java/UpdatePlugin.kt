@@ -37,6 +37,12 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var leftAt: Long? = null
 
+    /**
+     * Whether this phone lets an app update itself without asking each time. Android does from version 12,
+     * but Xiaomi's refuses ("Permission denied") unless the person confirmed it on Android's own screen.
+     */
+    private val quiet = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+
     @Deprecated("Tauri's newer one needs a library this kit does not use")
     override fun onStop() { leftAt = SystemClock.elapsedRealtime() }
     @Deprecated("Tauri's newer one needs a library this kit does not use")
@@ -56,6 +62,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             put("allowed", activity.packageManager.canRequestPackageInstalls())
             put("metered", activity.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
             put("away", away())
+            put("quiet", quiet)
         })
     }
 
@@ -83,7 +90,9 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
                 params.setAppPackageName(activity.packageName)
                 params.setSize(file.length())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                    params.setRequireUserAction(
+                        if (quiet) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED,
+                    )
                 }
                 val id = installer.createSession(params)
                 InstallResult.waiting = { status, message, confirm ->

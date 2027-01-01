@@ -26,6 +26,8 @@ pub struct Phone {
     pub metered: bool,
     /// The app has been out of sight for a while.
     pub away: bool,
+    /// The phone does not ask the person to confirm each new version.
+    pub quiet: bool,
 }
 #[derive(Serialize)]
 struct Package<'a> {

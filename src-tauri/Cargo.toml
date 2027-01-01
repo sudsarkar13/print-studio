@@ -1,6 +1,6 @@
 [package]
 name = "print-studio"
-version = "1.0.0-beta.1"
+version = "1.0.0-rc.1"
 description = "Design and print receipts, labels, drawings and text on a pocket thermal printer"
 edition = "2024"
 rust-version = "1.93"

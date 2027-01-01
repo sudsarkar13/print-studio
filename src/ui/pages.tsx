@@ -511,7 +511,7 @@ function About() {
       {u.phase !== 'off' && u.allowed && (
         <p className="hint">
           {onAndroid
-            ? 'New versions download by themselves on Wi-Fi. They install a minute after you leave the app, never during a print. Print Studio closes while it updates.'
+            ? `New versions download by themselves on Wi-Fi. ${u.quiet ? 'They install a minute after you leave the app, never during a print.' : 'This phone asks you before each one installs, so press “Update now” when you see it.'} Print Studio closes while it updates.`
             : 'New versions download by themselves. They install when you close the app, never during a print.'}
         </p>
       )}
